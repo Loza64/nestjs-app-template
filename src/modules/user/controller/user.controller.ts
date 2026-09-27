@@ -12,7 +12,6 @@ import {
   ForbiddenException,
   HttpCode,
   HttpStatus,
-  UseInterceptors,
 } from '@nestjs/common';
 import { FindOptionsWhere, IsNull, Not } from 'typeorm';
 import { Profile } from 'src/common/decorators/profile';
@@ -22,7 +21,6 @@ import { User } from '../domain/entity/user.entity';
 import { querys } from '../domain/dto/querys';
 import { UserMapper } from '../domain/mappers/user.mapper';
 import { UserResponseDto } from '../domain/dto/response.dto';
-import { CleanupOrphanPhotoInterceptor } from '../interceptors/cleanup-orphan-photo/cleanup-orphan-photo.interceptor';
 import { CreateUserDto, UpdateUserDto } from '../domain/dto/payload.dto';
 import { PreAuthorized } from 'src/common/decorators/pre-authorized';
 import { PERMISSIONS } from '../../../common/constants/permissions';
@@ -97,7 +95,6 @@ export class UserController {
     return UserMapper.toResponse(user);
   }
 
-  @UseInterceptors(CleanupOrphanPhotoInterceptor)
   @Post()
   @PreAuthorized(PERMISSIONS.CREATE_USER)
   async create(@Body() dto: CreateUserDto): Promise<UserResponseDto> {
@@ -105,7 +102,6 @@ export class UserController {
     return UserMapper.toResponse(user);
   }
 
-  @UseInterceptors(CleanupOrphanPhotoInterceptor)
   @Put(':id')
   @PreAuthorized(PERMISSIONS.UPDATE_USER)
   @HttpCode(HttpStatus.OK)

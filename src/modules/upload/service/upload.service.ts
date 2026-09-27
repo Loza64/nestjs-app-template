@@ -73,7 +73,7 @@ export class UploadService {
     return this.uploadRepo.save(upload);
   }
 
-  async uploadManyFiles(
+  uploadManyFiles(
     files: Express.Multer.File[],
     tags: string[],
   ): Promise<Upload[]> {
@@ -97,6 +97,15 @@ export class UploadService {
     });
     if (!upload) throw new NotFoundException(`File with id ${id} not found`);
     return upload;
+  }
+
+  findOrphans(olderThan: Date): Promise<Upload[]> {
+    return this.uploadRepo
+      .createQueryBuilder('upload')
+      .leftJoin('users', 'user', 'user.photo_id = upload.id')
+      .where('user.id IS NULL')
+      .andWhere('upload.createdAt < :olderThan', { olderThan })
+      .getMany();
   }
 
   async findBy(params: {

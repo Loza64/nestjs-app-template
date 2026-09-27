@@ -1,7 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserController } from './user.controller';
 import { UserService } from '../service/user.service';
-import { CleanupOrphanPhotoInterceptor } from '../interceptors/cleanup-orphan-photo/cleanup-orphan-photo.interceptor';
 import { UploadService } from 'src/modules/upload/service/upload.service';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -25,7 +24,6 @@ describe('UserController', () => {
             count: jest.fn(),
           },
         },
-        CleanupOrphanPhotoInterceptor,
         {
           provide: UploadService,
           useValue: {

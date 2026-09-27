@@ -7,6 +7,7 @@ import { RoleModule } from './modules/role/role.module';
 import { PermissionModule } from './modules/permission/permission.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { UploadInterceptorModule } from './common/interceptors/upload/upload.interceptor.module';
+import { HealthModule } from './modules/health/health.module';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './security/jwt/jwt.guard';
 import { PermissionsGuard } from './security/permission/permissions.guard';
@@ -14,10 +15,14 @@ import { CryptoModule } from './integrations/crypto/crypto.module';
 import { TypeormModule } from './integrations/typeorm/typeorm.module';
 import { JsonwebtokenModule } from './integrations/jsonwebtoken/jsonwebtoken.module';
 import { RefreshTokenModule } from './modules/refresh_token/refresh_token.module';
+import { ResilienceModule } from './shared/resilience/resilience.module';
+import { SchedulerModule } from './shared/scheduler/scheduler.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ResilienceModule,
+    SchedulerModule,
     JsonwebtokenModule,
     TypeormModule,
     CryptoModule,
@@ -29,6 +34,7 @@ import { RefreshTokenModule } from './modules/refresh_token/refresh_token.module
     UploadModule,
     UploadInterceptorModule,
     RefreshTokenModule,
+    HealthModule,
   ],
   controllers: [],
   providers: [

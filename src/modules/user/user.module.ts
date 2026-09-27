@@ -5,7 +5,6 @@ import { Role } from '../role/domain/entity/role.entity';
 import { CryptoModule } from 'src/integrations/crypto/crypto.module';
 import { RoleModule } from '../role/role.module';
 import { UploadModule } from '../upload/upload.module';
-import { CleanupOrphanPhotoInterceptor } from './interceptors/cleanup-orphan-photo/cleanup-orphan-photo.interceptor';
 import { UserService } from './service/user.service';
 import { UserController } from './controller/user.controller';
 import { SuperAdminSeeder } from './seeders/super-admin.seeder';
@@ -17,7 +16,7 @@ import { SuperAdminSeeder } from './seeders/super-admin.seeder';
     RoleModule,
     UploadModule,
   ],
-  providers: [UserService, CleanupOrphanPhotoInterceptor, SuperAdminSeeder],
+  providers: [UserService, SuperAdminSeeder],
   controllers: [UserController],
 })
 export class UserModule {}

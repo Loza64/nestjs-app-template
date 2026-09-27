@@ -2,10 +2,12 @@ import { Module } from '@nestjs/common';
 import { CloudinaryService } from './cloudinary.service';
 import { CloudinaryModule as Cloudinary } from '@scwar/nestjs-cloudinary';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ResilienceModule } from 'src/shared/resilience/resilience.module';
 
 @Module({
   imports: [
     ConfigModule,
+    ResilienceModule,
     Cloudinary.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
