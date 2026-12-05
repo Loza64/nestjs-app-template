@@ -121,7 +121,7 @@ pnpm install --frozen-lockfile -> pnpm test -> pnpm build -> pnpm prune --prod
 | `CB_ERROR_THRESHOLD_PERCENTAGE` | % de fallos que abre el circuito. Default `50`. |
 | `CB_RESET_TIMEOUT_MS` | Tiempo (ms) que el circuito permanece abierto antes de pasar a half-open. Default `15000`. |
 | `CB_VOLUME_THRESHOLD` | Minimo de llamadas en la ventana antes de evaluar el % de error. Default `5`. |
-| `ORPHAN_UPLOADS_CLEANUP_CRON` | Expresion cron del job que borra uploads huerfanos. Default `*/15 * * * *`. |
+| `ORPHAN_UPLOADS_CLEANUP_CRON` | Expresion cron del job que borra uploads huerfanos. Default `*/10 * * * *` (cada 10 minutos). |
 | `ORPHAN_UPLOADS_MIN_AGE_MINUTES` | Antiguedad minima (minutos) para considerar un upload huerfano. Default `30`. |
 
 No guardes secretos reales en el repositorio. Usa un gestor de secretos en CI/CD y genera un `JWT_SECRET` aleatorio y largo para cada entorno.
@@ -137,6 +137,90 @@ Los seeders se ejecutan durante `onApplicationBootstrap`:
 El proceso es idempotente. Si ya existe un super-admin, un usuario con el mismo email o username, o faltan las variables del super-admin, el seeder no sobrescribe datos existentes.
 
 > En produccion `synchronize` esta desactivado. Usa migraciones gestionadas para evolucionar el esquema.
+
+## Diagrama de base de datos
+
+El siguiente diagrama resume las entidades TypeORM y sus relaciones:
+
+```mermaid
+erDiagram
+    ROLES ||--o{ USERS : "role_id"
+    UPLOADS o|--o| USERS : "photo_id"
+    ROLES ||--o{ ROLE_PERMISSIONS : "role_id"
+    PERMISSIONS ||--o{ ROLE_PERMISSIONS : "permission_id"
+    USERS ||--o{ REFRESH_TOKENS : "user_id"
+
+    ROLES {
+        int id PK
+        varchar name UK
+        boolean active
+        timestamptz createdAt
+        timestamptz updatedAt
+        timestamptz deletedAt
+    }
+
+    USERS {
+        int id PK
+        int photo_id FK, UK
+        int role_id FK
+        varchar username UK
+        varchar name
+        varchar surname
+        varchar email UK
+        varchar password
+        boolean blocked
+        timestamptz createdAt
+        timestamptz updatedAt
+        timestamptz deletedAt
+    }
+
+    UPLOADS {
+        int id PK
+        varchar publicId UK
+        varchar url
+        varchar secureUrl
+        varchar resourceType
+        varchar format
+        varchar originalFilename
+        int width
+        int height
+        bigint bytes
+        varchar phash
+        jsonb colors
+        jsonb faces
+        jsonb predominant
+        jsonb eager
+        text tags
+        boolean placeholder
+        timestamptz createdAt
+        timestamptz updatedAt
+        timestamptz deletedAt
+    }
+
+    PERMISSIONS {
+        int id PK
+        varchar name UK
+        varchar title
+    }
+
+    ROLE_PERMISSIONS {
+        int role_id PK, FK
+        int permission_id PK, FK
+    }
+
+    REFRESH_TOKENS {
+        int id PK
+        int user_id FK
+        varchar token UK
+        varchar familyId
+        boolean used
+        boolean revoked
+        timestamptz expiresAt
+        timestamptz createdAt
+        timestamptz updatedAt
+        timestamptz deletedAt
+    }
+```
 
 ## API principal
 
