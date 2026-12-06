@@ -19,7 +19,11 @@ import { RoleService } from '../service/role.service';
 import { Role } from '../domain/entity/role.entity';
 import { RoleResponseDto } from '../domain/dto/response.dto';
 import { RoleMapper } from '../domain/mappers/role.mapper';
-import { CreateRoleDto, UpdateRoleDto } from '../domain/dto/payload.dto';
+import {
+  CreateRoleDto,
+  SetRolePermissionsDto,
+  UpdateRoleDto,
+} from '../domain/dto/payload.dto';
 import { PreAuthorized } from 'src/common/decorators/pre-authorized';
 import { PERMISSIONS } from '../../../common/constants/permissions';
 
@@ -28,7 +32,7 @@ export class RoleController {
   constructor(private readonly rolesService: RoleService) {}
 
   @Get()
-  @PreAuthorized(PERMISSIONS.READ_ROLE)
+  @PreAuthorized(PERMISSIONS.ROLES_READ)
   @HttpCode(HttpStatus.OK)
   async findAll(@Query() query: BaseQuerys) {
     const { page, pageSize: size, deleted, search, sort } = query;
@@ -37,12 +41,17 @@ export class RoleController {
     baseFilter.deletedAt = deleted ? Not(IsNull()) : IsNull();
 
     const filters = parseSearch<Role>(search, ['name'], baseFilter);
-    const order = parseSort<Role>({ sort, forbiddenFields: ['permissions'] });
+    const order = parseSort<Role>({
+      sort,
+      forbiddenFields: ['permissions'],
+      defaultSort: { id: 'ASC' },
+    });
 
     const result = await this.rolesService.findBy({
       withDeleted: deleted,
       filters,
       order,
+      relations: { permissions: true },
       page: page,
       size: size,
     });
@@ -51,7 +60,7 @@ export class RoleController {
   }
 
   @Get(':id')
-  @PreAuthorized(PERMISSIONS.READ_ROLE)
+  @PreAuthorized(PERMISSIONS.ROLES_READ)
   @HttpCode(HttpStatus.OK)
   async findOne(
     @Param('id', ParseIntPipe) id: number,
@@ -64,14 +73,17 @@ export class RoleController {
   }
 
   @Post()
-  @PreAuthorized(PERMISSIONS.CREATE_ROLE)
+  @PreAuthorized(PERMISSIONS.ROLES_MANAGE)
   async create(@Body() data: CreateRoleDto): Promise<RoleResponseDto> {
     const role = await this.rolesService.create(data);
-    return RoleMapper.toResponse(role);
+    return RoleMapper.toResponse({
+      ...role,
+      permissions: role.permissions ?? [],
+    });
   }
 
   @Put(':id')
-  @PreAuthorized(PERMISSIONS.UPDATE_ROLE)
+  @PreAuthorized(PERMISSIONS.ROLES_MANAGE)
   @HttpCode(HttpStatus.OK)
   async update(
     @Param('id', ParseIntPipe) id: number,
@@ -81,23 +93,28 @@ export class RoleController {
     return RoleMapper.toResponse(role);
   }
 
-  @Delete(':id')
-  @PreAuthorized(PERMISSIONS.DELETE_ROLE)
+  @Put(':id/permissions')
+  @PreAuthorized(PERMISSIONS.ROLES_MANAGE)
   @HttpCode(HttpStatus.OK)
-  async softDelete(
+  async setPermissions(
     @Param('id', ParseIntPipe) id: number,
+    @Body() data: SetRolePermissionsDto,
   ): Promise<RoleResponseDto> {
-    const role = await this.rolesService.softDelete(id);
+    const role = await this.rolesService.setPermissions(id, data.permissionIds);
     return RoleMapper.toResponse(role);
   }
 
+  @Delete(':id')
+  @PreAuthorized(PERMISSIONS.ROLES_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async softDelete(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.rolesService.softDelete(id);
+  }
+
   @Patch(':id/restore')
-  @PreAuthorized(PERMISSIONS.RESTORE_ROLE)
-  @HttpCode(HttpStatus.OK)
-  async restore(
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<RoleResponseDto> {
-    const role = await this.rolesService.softRestore(id);
-    return RoleMapper.toResponse(role);
+  @PreAuthorized(PERMISSIONS.ROLES_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async restore(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.rolesService.softRestore(id);
   }
 }

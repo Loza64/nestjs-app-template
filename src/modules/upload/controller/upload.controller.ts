@@ -23,13 +23,14 @@ import { PreAuthorized } from 'src/common/decorators/pre-authorized';
 import { PERMISSIONS } from 'src/common/constants/permissions';
 import { Profile } from 'src/common/decorators/profile';
 import { User } from 'src/modules/user/domain/entity/user.entity';
+import { PaginationQuery } from 'src/common/dto/pagination-query.dto';
 
 @Controller('uploads')
 export class UploadController {
   constructor(private readonly uploadService: UploadService) {}
 
   @Post()
-  @PreAuthorized(PERMISSIONS.CREATE_UPLOAD)
+  @PreAuthorized(PERMISSIONS.UPLOADS_CREATE)
   @UseInterceptors(
     FileInterceptor('file', { storage: memoryStorage() }),
     UploadInterceptor,
@@ -48,7 +49,7 @@ export class UploadController {
   }
 
   @Post('/many')
-  @PreAuthorized(PERMISSIONS.CREATE_UPLOAD)
+  @PreAuthorized(PERMISSIONS.UPLOADS_CREATE)
   @UseInterceptors(
     FilesInterceptor('files', 10, { storage: memoryStorage() }),
     UploadInterceptor,
@@ -67,7 +68,7 @@ export class UploadController {
   }
 
   @Delete(':id')
-  @PreAuthorized(PERMISSIONS.DELETE_UPLOAD)
+  @PreAuthorized(PERMISSIONS.UPLOADS_DELETE)
   @HttpCode(HttpStatus.OK)
   async deleteFile(@Param('id') id: number): Promise<UploadResponseDto> {
     const upload = await this.uploadService.deleteFile(id);
@@ -75,7 +76,7 @@ export class UploadController {
   }
 
   @Get(':id')
-  @PreAuthorized(PERMISSIONS.READ_UPLOAD)
+  @PreAuthorized(PERMISSIONS.UPLOADS_READ)
   @HttpCode(HttpStatus.OK)
   async findById(@Param('id') id: number): Promise<UploadResponseDto> {
     const upload = await this.uploadService.findById(id);
@@ -83,12 +84,12 @@ export class UploadController {
   }
 
   @Get()
-  @PreAuthorized(PERMISSIONS.READ_UPLOAD)
+  @PreAuthorized(PERMISSIONS.UPLOADS_READ)
   @HttpCode(HttpStatus.OK)
-  async findAll(@Query('page') page = 1, @Query('size') size = 10) {
+  async findAll(@Query() query: PaginationQuery) {
     const result = await this.uploadService.findBy({
-      page: Number(page),
-      size: Number(size),
+      page: query.page,
+      size: query.pageSize,
     });
     return UploadMapper.toPaginatedResponse(result);
   }

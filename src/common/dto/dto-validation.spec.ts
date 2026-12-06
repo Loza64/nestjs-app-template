@@ -18,10 +18,7 @@ function validate<T extends object>(
     enableImplicitConversion: true,
     exposeDefaultValues: true,
   });
-  const errors = validateSync(instance, {
-    whitelist: true,
-    forbidNonWhitelisted: true,
-  });
+  const errors = validateSync(instance, { whitelist: true });
   return { instance, fields: errors.map((e) => e.property) };
 }
 
@@ -30,7 +27,7 @@ const signup = {
   name: 'Ana',
   surname: 'Perez',
   email: 'ana@example.com',
-  password: 'secreto123',
+  password: 'Secreto123',
 };
 
 describe('Validación de DTOs', () => {
@@ -41,7 +38,9 @@ describe('Validación de DTOs', () => {
 
     it.each([
       ['email', { email: 'no-email' }],
-      ['password', { password: '123' }],
+      ['password', { password: 'Corta1' }],
+      ['password', { password: 'sinmayusculas1' }],
+      ['password', { password: 'SinNumeros' }],
       ['name', { name: '' }],
     ])('rechaza un %s inválido', (field, override) => {
       expect(validate(SignUpDto, { ...signup, ...override }).fields).toContain(
@@ -49,10 +48,37 @@ describe('Validación de DTOs', () => {
       );
     });
 
-    it('no acepta campos extra, como un rol', () => {
+    it('normaliza usuario y email a minúsculas y sin espacios', () => {
+      const { instance } = validate(SignUpDto, {
+        ...signup,
+        username: '  Ana.Perez ',
+        email: ' ANA@Example.com ',
+      });
+      expect(instance.username).toBe('ana.perez');
+      expect(instance.email).toBe('ana@example.com');
+    });
+
+    it('ignora campos extra, como un rol (igual que .NET)', () => {
+      const { instance, fields } = validate(SignUpDto, {
+        ...signup,
+        role: { id: 1 },
+      });
+      expect(fields).toEqual([]);
+      expect(instance).not.toHaveProperty('role');
+    });
+
+    it('reporta todas las reglas de contraseña que fallan', () => {
+      const { instance } = validate(SignUpDto, { ...signup, password: 'abc' });
+      const errors = validateSync(instance, { whitelist: true });
       expect(
-        validate(SignUpDto, { ...signup, role: { id: 1 } }).fields,
-      ).toContain('role');
+        Object.values(
+          errors.find((e) => e.property === 'password')?.constraints ?? {},
+        ),
+      ).toEqual([
+        'La contraseña debe tener entre 8 y 72 caracteres.',
+        'Debe contener una mayúscula.',
+        'Debe contener un número.',
+      ]);
     });
   });
 
@@ -69,8 +95,8 @@ describe('Validación de DTOs', () => {
 
     it('no permite cambiar la contraseña por esta vía', () => {
       expect(
-        validate(UpdateProfileDto, { password: 'x123456' }).fields,
-      ).toContain('password');
+        validate(UpdateProfileDto, { password: 'x123456' }).instance,
+      ).not.toHaveProperty('password');
     });
   });
 
@@ -91,6 +117,9 @@ describe('Validación de DTOs', () => {
       expect(
         validate(CreateUserDto, { ...user, username: 'ab' }).fields,
       ).toContain('username');
+      expect(
+        validate(CreateUserDto, { ...user, username: 'ana.perez-01' }).fields,
+      ).toEqual([]);
     });
   });
 
@@ -122,19 +151,23 @@ describe('Validación de DTOs', () => {
   });
 
   describe('BaseQuerys', () => {
-    it('aplica página 1 y 50 por página por defecto', () => {
+    it('aplica página 1 y 30 por página por defecto', () => {
       const { instance, fields } = validate(BaseQuerys, {});
       expect(fields).toEqual([]);
       expect(instance.page).toBe(1);
-      expect(instance.pageSize).toBe(50);
+      expect(instance.pageSize).toBe(30);
     });
 
     it('limita el tamaño de página y valida el formato de sort', () => {
-      expect(validate(BaseQuerys, { pageSize: '501' }).fields).toContain(
+      expect(validate(BaseQuerys, { pageSize: '1501' }).fields).toContain(
         'pageSize',
       );
+      expect(validate(BaseQuerys, { page: '0' }).fields).toContain('page');
       expect(validate(BaseQuerys, { sort: ['name'] }).fields).toContain('sort');
       expect(validate(BaseQuerys, { sort: ['name,desc'] }).fields).toEqual([]);
+      expect(validate(BaseQuerys, { sort: 'name,desc' }).instance.sort).toEqual(
+        ['name,desc'],
+      );
     });
 
     it('interpreta deleted="true" como booleano', () => {

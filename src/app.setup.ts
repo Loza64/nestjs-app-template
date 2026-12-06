@@ -2,7 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import CorsOrigin from './common/models/cors.config';
 import { HttpExceptionFilter } from './filter/http.exception.filter';
-import { TypeOrmExceptionFilter } from './filter/typeorm.exception.filter';
+import { validationExceptionFactory } from './common/validation/validation-exception.factory';
 
 export function configureApp(app: INestApplication): void {
   const configService = app.get(ConfigService);
@@ -56,17 +56,17 @@ export function configureApp(app: INestApplication): void {
     optionsSuccessStatus: 204,
   });
 
-  app.useGlobalFilters(new HttpExceptionFilter(), new TypeOrmExceptionFilter());
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,
       whitelist: true,
-      forbidNonWhitelisted: true,
       transformOptions: {
         enableImplicitConversion: true,
         exposeDefaultValues: true,
       },
+      exceptionFactory: validationExceptionFactory,
     }),
   );
 

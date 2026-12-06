@@ -11,6 +11,7 @@ export class UploadResponseDto {
   tags!: string[] | null;
   eager!:
     { url: string; secureUrl: string; width: number; height: number }[] | null;
+  createdAt!: Date;
   blurhash!: string | null;
   placeholderUrl!: string | null;
 }

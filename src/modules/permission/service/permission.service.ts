@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Permission } from '../domain/entity/permission.entity';
 import {
@@ -30,7 +31,13 @@ export class PermissionService {
       where: { name: data.name as string },
     });
 
-    if (existingPermission) return;
+    if (existingPermission) {
+      if (data.title !== undefined && existingPermission.title !== data.title)
+        await this.permissionRepo.update(existingPermission.id, {
+          title: data.title,
+        });
+      return;
+    }
 
     await this.permissionRepo
       .createQueryBuilder()
@@ -61,7 +68,7 @@ export class PermissionService {
       where: params.filters,
       relations: params.relations,
     });
-    if (!permission) throw new NotFoundException('Permission not found');
+    if (!permission) throw AppException.notFound('Permiso no encontrado.');
     return permission;
   }
 

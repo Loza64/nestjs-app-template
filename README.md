@@ -71,7 +71,7 @@ npm install -g pnpm
    CLOUDINARY_API_SECRET=your-api-secret
 
    SUPER_ADMIN_EMAIL=admin@example.com
-   SUPER_ADMIN_PASSWORD=change-me
+   SUPER_ADMIN_PASSWORD=ChangeMe123
    SUPER_ADMIN_USERNAME=admin
    ```
 
@@ -116,7 +116,7 @@ pnpm install --frozen-lockfile -> pnpm test:unit -> pnpm build -> pnpm prune --p
 | `JWT_SECRET` | Secreto utilizado para firmar tokens. |
 | `CORS_ORIGINS` | Origenes permitidos separados por comas (sin path, query ni credenciales). |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Conexion con Cloudinary. |
-| `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`, `SUPER_ADMIN_USERNAME` | Credenciales del usuario inicial. |
+| `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`, `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_SURNAME` | Cuenta super admin. Si falta o es invalida (contraseña de 8-72 con mayuscula, minuscula y numero), la API no arranca. |
 | `CB_TIMEOUT_MS` | Timeout (ms) antes de que un circuit breaker de por fallida una llamada. Default `8000`. |
 | `CB_ERROR_THRESHOLD_PERCENTAGE` | % de fallos que abre el circuito. Default `50`. |
 | `CB_RESET_TIMEOUT_MS` | Tiempo (ms) que el circuito permanece abierto antes de pasar a half-open. Default `15000`. |
@@ -131,8 +131,8 @@ No guardes secretos reales en el repositorio. Usa un gestor de secretos en CI/CD
 Los seeders se ejecutan durante `onApplicationBootstrap`:
 
 1. `PermissionsSeeder` registra los permisos definidos en `src/common/constants/permissions.ts`.
-2. `RolesSeeder` registra `SUPER_ADMIN`, `ADMIN` y `USER` mediante `upsert`. `USER` es el rol que recibe el registro público; nace solo con `CREATE_UPLOAD` para que el usuario pueda subir su foto de perfil.
-3. `SuperAdminSeeder` espera explicitamente a `RolesSeeder`, verifica si ya existe un usuario con rol `SUPER_ADMIN` y, si no existe, crea el usuario configurado en `.env` con la contrasena hasheada mediante bcrypt.
+2. `RolesSeeder` registra `SUPER_ADMIN`, `ADMIN` y `USER` mediante `upsert`. `USER` es el rol que recibe el registro público; nace solo con `uploads.create` para que el usuario pueda subir su foto de perfil.
+3. `SuperAdminSeeder` espera a `RolesSeeder`, deja el rol `SUPER_ADMIN` activo y con todos los permisos, y busca la cuenta por `SUPER_ADMIN_EMAIL`. Si no existe la crea; si existe la reasigna al rol, la desbloquea, la restaura si estaba eliminada y sincroniza la contraseña con `SUPER_ADMIN_PASSWORD` (si cambia, cierra sus sesiones). Si el username ya lo usa otra cuenta, la API no arranca.
 
 El proceso es idempotente. Si ya existe un super-admin, un usuario con el mismo email o username, o faltan las variables del super-admin, el seeder no sobrescribe datos existentes.
 
@@ -225,6 +225,42 @@ erDiagram
     }
 ```
 
+## Reglas de negocio
+
+Son las mismas reglas que aplica la plantilla .NET (`net-web-api`), con los mismos endpoints y mensajes.
+
+### Autenticacion y cuentas
+
+- El registro publico crea cuentas con el rol `USER` (unico permiso inicial: `uploads.create`, para su foto de perfil); no permite elegir otro rol.
+- El usuario y el email se normalizan (sin espacios externos y en minusculas) y deben ser unicos. Se puede iniciar sesion con cualquiera de los dos.
+- El usuario tiene entre 3 y 50 caracteres: letras, numeros, `_`, `.` y `-`. El email debe ser valido y de maximo 255 caracteres. Nombre y apellido son obligatorios, de maximo 100.
+- Las contraseñas tienen entre 8 y 72 caracteres, con al menos una mayuscula, una minuscula y un numero.
+- `PATCH /api/auth/profile/password` recibe `currentPassword`, `newPassword` y `confirmNewPassword`. La nueva debe ser distinta de la actual y al cambiarla se cierran todas las sesiones de la cuenta. El super admin no puede usarlo: su contraseña sale de `SUPER_ADMIN_PASSWORD`.
+- En el perfil, el super admin puede cambiar su nombre, apellido y foto, pero no su usuario ni su email (salen de las variables de entorno).
+
+### Roles y permisos
+
+- El catalogo de permisos es el mismo que en .NET: `users.read`, `users.manage`, `roles.read`, `roles.manage`, `permissions.read`, `uploads.read`, `uploads.create` y `uploads.delete`. Se sincroniza al arrancar (nombre y titulo). Leer usa `*.read`; crear, editar, eliminar y restaurar usan `*.manage`; editar el titulo de un permiso usa `roles.manage`.
+- `SUPER_ADMIN` es un rol reservado y protegido: tiene todos los permisos, no se puede modificar, eliminar ni asignar desde la API, y nadie puede crear otro rol con ese nombre.
+- `ADMIN` y `USER` son roles base: no se pueden renombrar ni eliminar.
+- Los demas roles se crean, activan/desactivan y reciben su lista completa de permisos con `PUT /api/roles/:id/permissions` (`{ "permissionIds": [1, 2] }`) o dentro de `PUT /api/roles/:id`.
+- No se puede eliminar un rol que tenga usuarios asignados, ni restaurar uno cuyo nombre ya use otro rol activo.
+
+### Administracion de usuarios
+
+- Nadie puede bloquearse, eliminarse ni cambiarse su propio rol; si puede editar el resto de sus datos.
+- El super admin no se puede bloquear, eliminar ni cambiar de rol, usuario o email.
+- Bloquear o eliminar un usuario cierra todas sus sesiones (revoca sus refresh tokens).
+- No se puede restaurar un usuario si otro activo ya usa su usuario o email.
+
+### Respuestas y errores
+
+- Los listados aceptan `page` (desde 1), `pageSize` (por defecto 30, maximo 1500), `search` (maximo 100 caracteres) y `sort` (`campo,asc` o `campo,desc`), y responden `{ data, pagination: { page, pageSize, pageCount, total } }`.
+- Eliminar y restaurar usuarios o roles responde `204` sin cuerpo.
+- Los errores de negocio se lanzan con `AppException`, igual que en .NET: `AppException.badRequest(...)`, `unauthorized()`, `forbidden(...)`, `notFound(...)`, `conflict(...)` y `serviceUnavailable(...)` (`src/common/exceptions/app.exception.ts`). Si se lanzan varias juntas en un `AggregateError`, `message` es la lista de mensajes (con status distintos responde `500`).
+- Los errores responden `{ status, message }`. En los de validacion, `message` es un objeto por campo (`{ "email": "El email no es válido", "photo.id": "..." }`); los errores inesperados responden `Error interno` sin detalles.
+- Iniciar sesion, refrescar o usar el token con una cuenta bloqueada o con el rol inactivo responde `403`; credenciales o refresh token invalidos responden `401`.
+
 ## Documentacion de la API
 
 Con `NODE_ENV=develop`, la referencia interactiva de la API (Scalar, generada desde el OpenAPI de `@nestjs/swagger`) con todos los endpoints, esquemas, permisos y pruebas en vivo esta en:
@@ -252,7 +288,7 @@ Los uploads funcionan como una **libreria de archivos reutilizable** (al estilo 
 
 Para videos y PDF ambos campos son `null`.
 
-La foto de perfil es el primer uso: el usuario sube la imagen en `POST /uploads` y la asigna con `PUT /auth/profile/photo` enviando `{ "id": 5 }` (o junto al resto del perfil en `PATCH /auth/profile` como `{ "photo": { "id": 5 } }`). `DELETE /auth/profile/photo` la quita: la foto es opcional y queda en `null`, y el archivo sigue en la libreria hasta que el job de huerfanos lo limpie. En autoservicio solo puede usar imagenes que subio el mismo; desde la administracion de usuarios se puede usar cualquier imagen de la libreria. El rol `USER` nace con `CREATE_UPLOAD` para esto.
+La foto de perfil es el primer uso: el usuario sube la imagen en `POST /uploads` y la asigna con `PUT /auth/profile/photo` enviando `{ "id": 5 }` (o junto al resto del perfil en `PATCH /auth/profile` como `{ "photo": { "id": 5 } }`). `DELETE /auth/profile/photo` la quita: la foto es opcional y queda en `null`, y el archivo sigue en la libreria hasta que el job de huerfanos lo limpie. En autoservicio solo puede usar imagenes que subio el mismo; desde la administracion de usuarios se puede usar cualquier imagen de la libreria. El rol `USER` nace con `uploads.create` para esto.
 
 ### Como usar archivos en un modulo nuevo (productos, expedientes, categorias...)
 
@@ -277,7 +313,7 @@ La foto de perfil es el primer uso: el usuario sube la imagen en `POST /uploads`
 ```text
 src/
 ├── common/          Contratos, decoradores, parsers, helpers e interceptores compartidos
-├── filter/          Filtros globales para errores HTTP y TypeORM
+├── filter/          Filtro global de errores (mismo formato que .NET)
 ├── integrations/    Adaptadores de infraestructura: crypto, Cloudinary, JWT y TypeORM
 ├── modules/         Dominios de negocio
 │   ├── auth/

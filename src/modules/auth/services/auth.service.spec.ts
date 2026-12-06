@@ -23,8 +23,10 @@ describe('AuthService', () => {
   let crypto: { encrypt: AsyncMock; compare: AsyncMock };
   let uploads: { resolve: AsyncMock; deleteFile: AsyncMock };
   let manager: { save: AsyncMock };
+  let revokeAllForUser: AsyncMock;
 
   beforeEach(async () => {
+    revokeAllForUser = jest.fn<(...args: unknown[]) => Promise<unknown>>();
     roleRepo = {
       findOneBy: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
     };
@@ -85,6 +87,7 @@ describe('AuthService', () => {
             issue: jest.fn(),
             rotate: jest.fn(),
             revoke: jest.fn(),
+            revokeAllForUser: revokeAllForUser,
           },
         },
         { provide: UploadService, useValue: uploads },
@@ -139,7 +142,7 @@ describe('AuthService', () => {
     userRepo.findOne.mockResolvedValue(null);
 
     await expect(service.login('nadie', 'x')).rejects.toThrow(
-      'Usuario o contraseña incorrectos',
+      'Credenciales inválidas.',
     );
     expect(crypto.compare).toHaveBeenCalledTimes(1);
   });
@@ -216,9 +219,9 @@ describe('AuthService', () => {
         name: 'Ana',
         surname: 'Perez',
         email: 'ana@example.com',
-        password: 'secreto123',
+        password: 'Secreto123',
       }),
-    ).rejects.toThrow('ya están en uso');
+    ).rejects.toThrow('ya está en uso');
     expect(userRepo.create).not.toHaveBeenCalled();
   });
 
@@ -228,12 +231,30 @@ describe('AuthService', () => {
       password: 'hash',
       deletedAt: null,
       blocked: true,
+      role: { active: true },
     });
     crypto.compare.mockResolvedValue(true);
 
-    await expect(service.login('ana', 'secreto123')).rejects.toThrow(
-      'Account is blocked',
-    );
+    await expect(service.login('ana', 'secreto123')).rejects.toMatchObject({
+      statusCode: 403,
+      message: 'Usuario bloqueado.',
+    });
+  });
+
+  it('login rechaza con 403 si el rol del usuario está inactivo', async () => {
+    userRepo.findOne.mockResolvedValue({
+      id: 1,
+      password: 'hash',
+      deletedAt: null,
+      blocked: false,
+      role: { active: false },
+    });
+    crypto.compare.mockResolvedValue(true);
+
+    await expect(service.login('ana', 'secreto123')).rejects.toMatchObject({
+      statusCode: 403,
+      message: 'El rol del usuario está inactivo.',
+    });
   });
 
   it('login con credenciales válidas emite token y refresh token', async () => {
@@ -242,6 +263,7 @@ describe('AuthService', () => {
       password: 'hash',
       deletedAt: null,
       blocked: false,
+      role: { active: true },
     });
     crypto.compare.mockResolvedValue(true);
 
@@ -251,29 +273,77 @@ describe('AuthService', () => {
     expect(session.data).toEqual(expect.objectContaining({ id: 1 }));
   });
 
+  const passwordChange = {
+    currentPassword: 'Secreto123',
+    newPassword: 'Nueva1234',
+    confirmNewPassword: 'Nueva1234',
+  };
+
   it('updatePassword rechaza si la contraseña actual no coincide', async () => {
     userRepo.findOne.mockResolvedValue({ id: 1, password: 'hash' });
     crypto.compare.mockResolvedValue(false);
 
     await expect(
-      service.updatePassword(1, {
-        currentPassword: 'mal',
-        newPassword: 'Nueva123',
-      }),
+      service.updatePassword(1, { ...passwordChange, currentPassword: 'mal' }),
     ).rejects.toThrow('incorrecta');
     expect(userRepo.save).not.toHaveBeenCalled();
   });
 
-  it('updatePassword guarda la nueva contraseña hasheada', async () => {
+  it('updatePassword exige confirmación y una contraseña distinta de la actual', async () => {
+    userRepo.findOne.mockResolvedValue({ id: 1, password: 'hash' });
+    crypto.compare.mockResolvedValue(true);
+
+    await expect(
+      service.updatePassword(1, {
+        ...passwordChange,
+        confirmNewPassword: 'Otra1234',
+      }),
+    ).rejects.toThrow('no coincide');
+    await expect(
+      service.updatePassword(1, {
+        currentPassword: 'Nueva1234',
+        newPassword: 'Nueva1234',
+        confirmNewPassword: 'Nueva1234',
+      }),
+    ).rejects.toThrow('distinta');
+    expect(userRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('updatePassword no aplica al super admin', async () => {
+    userRepo.findOne.mockResolvedValue({
+      id: 1,
+      password: 'hash',
+      role: { name: 'SUPER_ADMIN' },
+    });
+
+    await expect(service.updatePassword(1, passwordChange)).rejects.toThrow(
+      'SUPER_ADMIN_PASSWORD',
+    );
+  });
+
+  it('updatePassword guarda la nueva contraseña hasheada y cierra todas las sesiones', async () => {
     userRepo.findOne.mockResolvedValue({ id: 1, password: 'hash' });
     crypto.compare.mockResolvedValue(true);
     crypto.encrypt.mockResolvedValue('nuevo-hash');
 
-    const updated = await service.updatePassword(1, {
-      currentPassword: 'secreto123',
-      newPassword: 'Nueva123',
+    await service.updatePassword(1, passwordChange);
+
+    expect(userRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ password: 'nuevo-hash' }),
+    );
+    expect(revokeAllForUser).toHaveBeenCalledWith(1);
+  });
+
+  it('updateProfile no deja cambiar usuario ni email del super admin', async () => {
+    userRepo.findOne.mockResolvedValue({
+      id: 1,
+      username: 'root',
+      email: 'root@example.com',
+      role: { name: 'SUPER_ADMIN' },
     });
 
-    expect(updated.password).toBe('nuevo-hash');
+    await expect(
+      service.updateProfile(1, { email: 'otro@example.com' }),
+    ).rejects.toThrow('variables de entorno');
   });
 });

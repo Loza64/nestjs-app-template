@@ -1,11 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -21,10 +15,12 @@ import {
 } from '../domain/dto/payload.dto';
 import { RefreshTokenService } from 'src/modules/refresh_token/service/refresh_token.service';
 import { UploadService } from 'src/modules/upload/service/upload.service';
+import { ROLES } from 'src/common/constants/roles';
+import { ensureCanAuthenticate } from 'src/security/account-status';
 
-const SIGNUP_ROLE_NAME = 'USER';
+const SIGNUP_ROLE_NAME = ROLES.USER;
 
-const INVALID_CREDENTIALS = 'Usuario o contraseña incorrectos';
+const INVALID_CREDENTIALS = 'Credenciales inválidas.';
 
 export interface AuthSession {
   token: string;
@@ -56,19 +52,14 @@ export class AuthService {
   }
 
   async signUp(data: SignUpDto): Promise<AuthSession> {
-    const existing = await this.repo.findOne({
-      where: [{ username: data.username }, { email: data.email }],
-    });
-
-    if (existing)
-      throw new ConflictException('Username o email ya están en uso');
+    await this.ensureUnique(data.username, data.email);
 
     const signupRole = await this.repo.manager
       .getRepository(Role)
       .findOneBy({ name: SIGNUP_ROLE_NAME, active: true });
 
     if (!signupRole)
-      throw new ServiceUnavailableException(
+      throw AppException.conflict(
         'El registro no está disponible: falta el rol por defecto.',
       );
 
@@ -92,8 +83,8 @@ export class AuthService {
 
   async login(username: string, password: string): Promise<AuthSession> {
     const user = await this.repo.findOne({
-      where: { username },
-      relations: { role: { permissions: true } },
+      where: [{ username }, { email: username }],
+      relations: { role: { permissions: true }, photo: true },
     });
 
     const validPassword = await this.cryptoService.compare(
@@ -102,16 +93,10 @@ export class AuthService {
     );
 
     if (!user || !validPassword) {
-      throw new UnauthorizedException(INVALID_CREDENTIALS);
+      throw AppException.unauthorized(INVALID_CREDENTIALS);
     }
 
-    if (user.deletedAt !== null) {
-      throw new UnauthorizedException('Account is deactivated');
-    }
-
-    if (user.blocked) {
-      throw new UnauthorizedException('Account is blocked');
-    }
+    ensureCanAuthenticate(user);
 
     const refreshToken = await this.refreshTokenService.issue(user);
 
@@ -146,6 +131,17 @@ export class AuthService {
 
   async updateProfile(id: number, data: UpdateProfileDto): Promise<User> {
     const profile = await this.loadProfile(id);
+    const username = data.username ?? profile.username;
+    const email = data.email ?? profile.email;
+
+    if (
+      profile.role?.name === ROLES.SUPER_ADMIN &&
+      (username !== profile.username || email !== profile.email)
+    )
+      throw AppException.conflict(
+        'El usuario y el email del super admin se definen en las variables de entorno.',
+      );
+    await this.ensureUnique(username, email, id);
 
     const { photo, ...rest } = data;
     if (photo) await this.assignPhoto(profile, photo.id);
@@ -166,12 +162,25 @@ export class AuthService {
     return this.repo.save(profile);
   }
 
+  private async ensureUnique(
+    username: string,
+    email: string,
+    excludeId?: number,
+  ): Promise<void> {
+    const byEmail = await this.repo.findOne({ where: { email } });
+    if (byEmail && byEmail.id !== excludeId)
+      throw AppException.conflict('El email ya está en uso.');
+    const byUsername = await this.repo.findOne({ where: { username } });
+    if (byUsername && byUsername.id !== excludeId)
+      throw AppException.conflict('El nombre de usuario ya está en uso.');
+  }
+
   private async loadProfile(id: number): Promise<User> {
     const profile = await this.repo.findOne({
       where: { id },
       relations: { role: { permissions: true }, photo: true },
     });
-    if (!profile) throw new NotFoundException('Profile not found');
+    if (!profile) throw AppException.notFound('Usuario no encontrado.');
     return profile;
   }
 
@@ -183,21 +192,35 @@ export class AuthService {
     });
   }
 
-  async updatePassword(id: number, data: ChangePasswordDto): Promise<User> {
+  async updatePassword(id: number, data: ChangePasswordDto): Promise<void> {
     const user = await this.repo.findOne({
       where: { id },
-      relations: { role: true, photo: true },
+      relations: { role: true },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw AppException.notFound('Usuario no encontrado.');
+
+    if (user.role?.name === ROLES.SUPER_ADMIN)
+      throw AppException.conflict(
+        'La contraseña del super admin se define en la variable de entorno SUPER_ADMIN_PASSWORD.',
+      );
 
     const isValid = await this.cryptoService.compare(
       data.currentPassword,
       user.password,
     );
     if (!isValid)
-      throw new BadRequestException('La contraseña actual es incorrecta');
+      throw AppException.badRequest('La contraseña actual es incorrecta.');
+    if (data.newPassword !== data.confirmNewPassword)
+      throw AppException.badRequest(
+        'La confirmación de contraseña no coincide.',
+      );
+    if (data.newPassword === data.currentPassword)
+      throw AppException.badRequest(
+        'La nueva contraseña debe ser distinta de la actual.',
+      );
 
     user.password = await this.cryptoService.encrypt(data.newPassword);
-    return this.repo.save(user);
+    await this.repo.save(user);
+    await this.refreshTokenService.revokeAllForUser(id);
   }
 }

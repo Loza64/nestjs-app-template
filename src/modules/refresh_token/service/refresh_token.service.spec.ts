@@ -1,4 +1,3 @@
-import { UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
 import { Repository } from 'typeorm';
@@ -18,7 +17,12 @@ describe('RefreshTokenService', () => {
     update: AsyncMock;
   };
   let service: RefreshTokenService;
-  const user = { id: 1, deletedAt: null, blocked: false } as User;
+  const user = {
+    id: 1,
+    deletedAt: null,
+    blocked: false,
+    role: { active: true },
+  } as User;
 
   const stored = (overrides: Partial<RefreshToken> = {}) =>
     ({
@@ -73,7 +77,9 @@ describe('RefreshTokenService', () => {
   it('rechaza un token desconocido', async () => {
     repo.findOne.mockResolvedValue(null);
 
-    await expect(service.rotate('x')).rejects.toThrow(UnauthorizedException);
+    await expect(service.rotate('x')).rejects.toMatchObject({
+      statusCode: 401,
+    });
   });
 
   it.each([
@@ -84,7 +90,9 @@ describe('RefreshTokenService', () => {
     async (_case, overrides) => {
       repo.findOne.mockResolvedValue(stored(overrides));
 
-      await expect(service.rotate('x')).rejects.toThrow('Reuso');
+      await expect(service.rotate('x')).rejects.toThrow(
+        'Refresh token inválido.',
+      );
       expect(repo.update).toHaveBeenCalledWith(
         { familyId: 'family-1' },
         { revoked: true },
@@ -106,7 +114,7 @@ describe('RefreshTokenService', () => {
       stored({ user: { ...user, blocked: true } }),
     );
 
-    await expect(service.rotate('x')).rejects.toThrow('bloqueada');
+    await expect(service.rotate('x')).rejects.toThrow('Usuario bloqueado.');
   });
 
   it('logout revoca la familia del token y no falla si el token no existe', async () => {

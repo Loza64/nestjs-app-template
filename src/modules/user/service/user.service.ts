@@ -1,8 +1,5 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable } from '@nestjs/common';
 import { ICrudService } from 'src/common/service/crud.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -17,6 +14,9 @@ import { CryptoService } from 'src/integrations/crypto/crypto.service';
 import { User } from '../domain/entity/user.entity';
 import { CreateUserDto, UpdateUserDto } from '../domain/dto/payload.dto';
 import { UploadService } from 'src/modules/upload/service/upload.service';
+import { RefreshTokenService } from 'src/modules/refresh_token/service/refresh_token.service';
+import { Role } from 'src/modules/role/domain/entity/role.entity';
+import { ROLES } from 'src/common/constants/roles';
 
 @Injectable()
 export class UserService implements ICrudService<
@@ -28,19 +28,19 @@ export class UserService implements ICrudService<
     @InjectRepository(User) private readonly repo: Repository<User>,
     private readonly upload: UploadService,
     private readonly cryptoService: CryptoService,
+    private readonly refreshTokens: RefreshTokenService,
   ) {}
 
   async create(data: CreateUserDto): Promise<User> {
-    const existing = await this.repo.findOne({
-      where: [{ username: data.username }, { email: data.email }],
-    });
-    if (existing)
-      throw new ConflictException('Username o email ya están en uso');
+    await this.ensureUnique(data.username, data.email);
+    const role = await this.getAssignableRole(data.role.id);
 
-    const hashedPassword = await this.cryptoService.encrypt(data.password);
     const { photo, ...rest } = data;
-
-    const user = this.repo.create({ ...rest, password: hashedPassword });
+    const user = this.repo.create({
+      ...rest,
+      password: await this.cryptoService.encrypt(data.password),
+      role,
+    });
     if (photo)
       user.photo = await this.upload.resolve(photo.id, {
         resourceTypes: ['image'],
@@ -51,39 +51,120 @@ export class UserService implements ICrudService<
   async update({
     id,
     data,
+    currentUserId,
   }: {
     id: number;
     data: UpdateUserDto;
+    currentUserId?: number;
   }): Promise<User> {
     const user = await this.findOneBy({
       filters: { id },
-      relations: { photo: true },
+      relations: { role: true, photo: true },
     });
-    const { photo, ...rest } = data;
+
+    const roleChanged =
+      data.role !== undefined && data.role.id !== user.role?.id;
+    const blocking = data.blocked === true;
+
+    if (id === currentUserId && (blocking || roleChanged))
+      throw AppException.forbidden(
+        'No puedes bloquearte ni cambiar tu propio rol.',
+      );
+
+    const username = data.username ?? user.username;
+    const email = data.email ?? user.email;
+
+    if (
+      user.role?.name === ROLES.SUPER_ADMIN &&
+      (blocking ||
+        roleChanged ||
+        username !== user.username ||
+        email !== user.email)
+    )
+      throw AppException.conflict(
+        'El super admin está protegido: no se puede bloquear ni cambiar su rol, usuario o email.',
+      );
+
+    await this.ensureUnique(username, email, id);
+
+    const { photo, role, ...rest } = data;
+    if (roleChanged && role) user.role = await this.getAssignableRole(role.id);
     if (photo && photo.id !== user.photo?.id)
       user.photo = await this.upload.resolve(photo.id, {
         resourceTypes: ['image'],
       });
 
+    const justBlocked = blocking && !user.blocked;
     Object.assign(user, rest);
-    return this.repo.save(user);
+    const saved = await this.repo.save(user);
+    if (justBlocked) await this.refreshTokens.revokeAllForUser(id);
+    return saved;
   }
 
-  async delete(id: number): Promise<User> {
-    const user = await this.findOneBy({ filters: { id } });
+  async delete(id: number, currentUserId?: number): Promise<User> {
+    const user = await this.findDeletable(id, currentUserId);
     await this.repo.remove(user);
     return user;
   }
 
-  async softDelete(id: number): Promise<User> {
+  async softDelete(id: number, currentUserId?: number): Promise<User> {
+    await this.findDeletable(id, currentUserId);
     await this.repo.softDelete(id);
+    await this.refreshTokens.revokeAllForUser(id);
     return this.repo.findOneOrFail({ where: { id }, withDeleted: true });
   }
 
   async softRestore(id: number): Promise<User> {
-    const result = await this.repo.restore(id);
-    if (!result.affected) throw new NotFoundException(`User ${id} no existe`);
+    const user = await this.repo.findOne({ where: { id }, withDeleted: true });
+    if (!user) throw AppException.notFound('Usuario no encontrado.');
+    if (user.deletedAt) {
+      await this.ensureUnique(user.username, user.email, id);
+      await this.repo.restore(id);
+    }
     return this.repo.findOneByOrFail({ id });
+  }
+
+  private async findDeletable(
+    id: number,
+    currentUserId?: number,
+  ): Promise<User> {
+    if (id === currentUserId)
+      throw AppException.forbidden('No puedes eliminar tu propio usuario.');
+    const user = await this.findOneBy({
+      filters: { id },
+      relations: { role: true },
+    });
+    if (user.role?.name === ROLES.SUPER_ADMIN)
+      throw AppException.conflict(
+        'El super admin está protegido y no se puede eliminar.',
+      );
+    return user;
+  }
+
+  private async ensureUnique(
+    username: string,
+    email: string,
+    excludeId?: number,
+  ): Promise<void> {
+    const byEmail = await this.repo.findOne({ where: { email } });
+    if (byEmail && byEmail.id !== excludeId)
+      throw AppException.conflict('El email ya está en uso.');
+    const byUsername = await this.repo.findOne({ where: { username } });
+    if (byUsername && byUsername.id !== excludeId)
+      throw AppException.conflict('El nombre de usuario ya está en uso.');
+  }
+
+  private async getAssignableRole(roleId: number): Promise<Role> {
+    const role = await this.repo.manager.findOne(Role, {
+      where: { id: roleId },
+    });
+    if (!role) throw AppException.notFound('Rol no encontrado.');
+    if (!role.active) throw AppException.conflict('El rol está inactivo.');
+    if (role.name === ROLES.SUPER_ADMIN)
+      throw AppException.conflict(
+        'El rol SuperAdmin no se puede asignar desde la API.',
+      );
+    return role;
   }
 
   async findOneBy(params: {
@@ -94,7 +175,7 @@ export class UserService implements ICrudService<
       where: params.filters,
       relations: params.relations,
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw AppException.notFound('Usuario no encontrado.');
     return user;
   }
 

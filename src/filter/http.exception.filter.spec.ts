@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { HttpExceptionFilter } from './http.exception.filter';
+import { AppException } from 'src/common/exceptions/app.exception';
 
 describe('HttpExceptionFilter', () => {
   const filter = new HttpExceptionFilter();
@@ -28,15 +29,15 @@ describe('HttpExceptionFilter', () => {
     expect(json).toHaveBeenCalledWith({ status: 404, message: 'No existe' });
   });
 
-  it('une los mensajes de validación en un solo texto', () => {
+  it('devuelve los errores de validación agrupados por campo', () => {
     filter.catch(
-      new BadRequestException(['email inválido', 'password corto']),
+      new BadRequestException({ message: { email: 'El email no es válido' } }),
       host,
     );
 
     expect(json).toHaveBeenCalledWith({
       status: 400,
-      message: 'email inválido, password corto',
+      message: { email: 'El email no es válido' },
     });
   });
 
@@ -51,10 +52,59 @@ describe('HttpExceptionFilter', () => {
 
   it('no filtra detalles de errores desconocidos', () => {
     filter.catch(42, host);
+    filter.catch(new TypeError('secreto interno'), host);
+
+    expect(json).toHaveBeenNthCalledWith(1, {
+      status: 500,
+      message: 'Error interno',
+    });
+    expect(json).toHaveBeenNthCalledWith(2, {
+      status: 500,
+      message: 'Error interno',
+    });
+  });
+
+  it('usa el status y el mensaje de una AppException, como en .NET', () => {
+    filter.catch(AppException.conflict('El email ya está en uso.'), host);
 
     expect(json).toHaveBeenCalledWith({
+      status: 409,
+      message: 'El email ya está en uso.',
+    });
+  });
+
+  it('agrupa varias AppException con el mismo status en una lista', () => {
+    filter.catch(
+      new AggregateError([
+        AppException.badRequest('Archivo 1 inválido.'),
+        AppException.badRequest('Archivo 2 inválido.'),
+      ]),
+      host,
+    );
+
+    expect(json).toHaveBeenCalledWith({
+      status: 400,
+      message: ['Archivo 1 inválido.', 'Archivo 2 inválido.'],
+    });
+  });
+
+  it('con status distintos responde 500 y con errores desconocidos no da detalles', () => {
+    filter.catch(
+      new AggregateError([
+        AppException.badRequest('a'),
+        AppException.notFound('b'),
+      ]),
+      host,
+    );
+    filter.catch(new AggregateError([new Error('secreto')]), host);
+
+    expect(json).toHaveBeenNthCalledWith(1, {
       status: 500,
-      message: 'Internal server error',
+      message: ['a', 'b'],
+    });
+    expect(json).toHaveBeenNthCalledWith(2, {
+      status: 500,
+      message: 'Error interno',
     });
   });
 });

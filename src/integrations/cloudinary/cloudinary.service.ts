@@ -1,8 +1,5 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable, Logger } from '@nestjs/common';
 import CircuitBreaker from 'opossum';
 import {
   CloudinaryService as Service,
@@ -73,7 +70,7 @@ export class CloudinaryService {
         this.logger.error(
           `[${breakerName}] short-circuited: ${(err as Error).message}`,
         );
-        throw new ServiceUnavailableException(SERVICE_UNAVAILABLE_MESSAGE);
+        throw AppException.serviceUnavailable(SERVICE_UNAVAILABLE_MESSAGE);
       }
       throw err;
     }

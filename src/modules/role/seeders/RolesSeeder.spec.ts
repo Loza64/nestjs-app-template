@@ -42,7 +42,7 @@ describe('RolesSeeder', () => {
     ]);
   });
 
-  it('al crear USER le da únicamente CREATE_UPLOAD', async () => {
+  it('al crear USER le da únicamente uploads.create', async () => {
     find.mockResolvedValue([{ name: 'SUPER_ADMIN' }, { name: 'ADMIN' }]);
 
     await seeder.seed();
@@ -52,7 +52,7 @@ describe('RolesSeeder', () => {
       sql.includes('role_permissions'),
     );
     expect(grants).toHaveLength(1);
-    expect(grants[0][1]).toEqual(['USER', ['CREATE_UPLOAD']]);
+    expect(grants[0][1]).toEqual(['USER', ['uploads.create']]);
   });
 
   it('no toca nada si los roles ya existen (respeta cambios del administrador)', async () => {

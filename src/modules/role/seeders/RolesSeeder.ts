@@ -11,7 +11,7 @@ const DEFAULT_ROLES: DeepPartial<Role>[] = [
 ];
 
 const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
-  USER: [PERMISSIONS.CREATE_UPLOAD],
+  USER: [PERMISSIONS.UPLOADS_CREATE],
 };
 
 @Injectable()

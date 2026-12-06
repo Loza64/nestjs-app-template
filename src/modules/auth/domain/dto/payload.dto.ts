@@ -1,50 +1,58 @@
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MinLength,
-  ValidateNested,
-} from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsOptional, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import IdDto from 'src/common/dto/id.dto';
 import { PartialType, OmitType } from '@nestjs/mapped-types';
+import {
+  Email,
+  MaxChars,
+  PersonName,
+  Required,
+  StrongPassword,
+  Text,
+  Username,
+} from 'src/common/dto/rules';
 
 export class ChangePasswordDto {
-  @IsString() @IsNotEmpty() currentPassword!: string;
-  @IsString() @IsNotEmpty() @MinLength(6) newPassword!: string;
+  @Text()
+  @Required('La contraseña actual es obligatoria.')
+  currentPassword!: string;
+
+  @StrongPassword()
+  newPassword!: string;
+
+  @Text()
+  @Required('Confirma la nueva contraseña.')
+  confirmNewPassword!: string;
 }
 
 export class LoginDto {
-  @IsNotEmpty({ message: 'El username es obligatorio' })
-  @IsString()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @Text()
+  @Required('El usuario es obligatorio.')
+  @MaxChars(255, 'El usuario no puede superar 255 caracteres.')
   username!: string;
 
-  @IsNotEmpty({ message: 'La contraseña es obligatoria' })
-  @IsString()
+  @Text()
+  @Required('La contraseña es obligatoria.')
   password!: string;
 }
 
 export class SignUpDto {
-  @IsNotEmpty({ message: 'El username es obligatorio' })
-  @IsString()
+  @Username()
   username!: string;
 
-  @IsNotEmpty({ message: 'El nombre es obligatorio' })
-  @IsString()
+  @PersonName('nombre')
   name!: string;
 
-  @IsNotEmpty({ message: 'El apellido es obligatorio' })
-  @IsString()
+  @PersonName('apellido')
   surname!: string;
 
-  @IsNotEmpty({ message: 'El email es obligatorio' })
-  @IsEmail({}, { message: 'El email no es válido' })
+  @Email()
   email!: string;
 
-  @IsNotEmpty({ message: 'La contraseña es obligatoria' })
-  @IsString()
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @StrongPassword()
   password!: string;
 }
 
@@ -58,7 +66,7 @@ export class UpdateProfileDto extends PartialType(
 }
 
 export class RefreshTokenDto {
-  @IsNotEmpty({ message: 'El refresh token es obligatorio' })
-  @IsString()
+  @Text()
+  @Required('El refresh token es obligatorio.')
   refreshToken!: string;
 }

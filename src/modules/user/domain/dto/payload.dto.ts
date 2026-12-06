@@ -1,40 +1,43 @@
 import {
   IsBoolean,
   IsDefined,
-  IsEmail,
-  IsNotEmpty,
   IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-  MinLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PartialType, OmitType } from '@nestjs/mapped-types';
 import IdDto from 'src/common/dto/id.dto';
+import {
+  Email,
+  PersonName,
+  StrongPassword,
+  Username,
+} from 'src/common/dto/rules';
 
 export class CreateUserDto {
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(3)
-  @MaxLength(20)
-  @Matches(/^[a-zA-Z0-9_]+$/, {
-    message: 'username solo puede contener letras, números y guion bajo',
-  })
-  username?: string;
+  @Username()
+  username!: string;
 
-  @IsString() @IsNotEmpty() name?: string;
+  @PersonName('nombre')
+  name!: string;
 
-  @IsString() @IsNotEmpty() surname?: string;
+  @PersonName('apellido')
+  surname!: string;
 
-  @IsEmail() @IsNotEmpty() email?: string;
+  @Email()
+  email!: string;
 
-  @IsString() @IsNotEmpty() @MinLength(6) password!: string;
+  @StrongPassword()
+  password!: string;
 
-  @IsBoolean() @IsNotEmpty() blocked: boolean = false;
+  @IsOptional()
+  @IsBoolean({ message: 'Valor inválido.' })
+  blocked: boolean = false;
 
-  @ValidateNested() @Type(() => IdDto) @IsDefined() role!: IdDto;
+  @ValidateNested()
+  @Type(() => IdDto)
+  @IsDefined({ message: 'El rol es obligatorio.' })
+  role!: IdDto;
   @ValidateNested() @Type(() => IdDto) @IsOptional() photo?: IdDto;
 }
 

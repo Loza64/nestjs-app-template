@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  DefaultValuePipe,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,8 +8,6 @@ import {
   ParseIntPipe,
   Put,
   Query,
-  UsePipes,
-  ValidationPipe,
 } from '@nestjs/common';
 import { PermissionUpdateDto } from '../domain/dto/permision.update.dto';
 import { PermissionMapper } from '../domain/mappers/permission.mapper';
@@ -18,24 +15,32 @@ import { PermissionResponseDto } from '../domain/dto/response.dto';
 import { PermissionService } from '../service/permission.service';
 import { PreAuthorized } from 'src/common/decorators/pre-authorized';
 import { PERMISSIONS } from 'src/common/constants/permissions';
+import BaseQuerys from 'src/common/dto/base-querys.dto';
+import { parseSearch, parseSort } from 'src/common/helpers/entities.parse';
+import { Permission } from '../domain/entity/permission.entity';
 
 @Controller('/permissions')
 export class PermissionController {
   constructor(private readonly service: PermissionService) {}
 
   @Get()
-  @PreAuthorized(PERMISSIONS.READ_PERMISSION)
+  @PreAuthorized(PERMISSIONS.PERMISSIONS_READ)
   @HttpCode(HttpStatus.OK)
-  async findAll(
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('size', new DefaultValuePipe(10), ParseIntPipe) size: number,
-  ) {
-    const result = await this.service.findBy({ page, size, filters: {} });
+  async findAll(@Query() query: BaseQuerys) {
+    const { page, pageSize, search, sort } = query;
+    const filters = parseSearch<Permission>(search, ['name', 'title'], {});
+    const order = parseSort<Permission>({ sort, defaultSort: { name: 'ASC' } });
+    const result = await this.service.findBy({
+      page,
+      size: pageSize,
+      filters,
+      order,
+    });
     return PermissionMapper.toPaginatedResponse(result);
   }
 
   @Get(':id')
-  @PreAuthorized(PERMISSIONS.READ_PERMISSION)
+  @PreAuthorized(PERMISSIONS.PERMISSIONS_READ)
   @HttpCode(HttpStatus.OK)
   async getOne(
     @Param('id', ParseIntPipe) id: number,
@@ -45,9 +50,8 @@ export class PermissionController {
   }
 
   @Put(':id')
-  @PreAuthorized(PERMISSIONS.UPDATE_PERMISSION)
+  @PreAuthorized(PERMISSIONS.ROLES_MANAGE)
   @HttpCode(HttpStatus.OK)
-  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() data: PermissionUpdateDto,

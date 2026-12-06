@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable } from '@nestjs/common';
 import { ICrudService } from 'src/common/service/crud.service';
 import { Role } from '../domain/entity/role.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -14,6 +15,8 @@ import { PaginationParser } from 'src/common/parser/pagination.parser';
 import { paginate } from 'nestjs-typeorm-paginate';
 import { CreateRoleDto, UpdateRoleDto } from '../domain/dto/payload.dto';
 import { PermissionService } from 'src/modules/permission/service/permission.service';
+import { User } from 'src/modules/user/domain/entity/user.entity';
+import { BASE_ROLES, ROLES } from 'src/common/constants/roles';
 
 @Injectable()
 export class RoleService implements ICrudService<
@@ -34,15 +37,28 @@ export class RoleService implements ICrudService<
       page: 1,
       size: ids.length,
     });
-    if (permissionPage.data.length !== ids.length)
-      throw new NotFoundException('Some permissions not found');
+    const found = new Set(permissionPage.data.map((p) => p.id));
+    const missing = [...new Set(ids)].filter((id) => !found.has(id));
+    if (missing.length)
+      throw AppException.notFound(
+        `Permisos inexistentes: ${missing.join(', ')}`,
+      );
     return permissionPage.data;
   }
 
   async create(data: CreateRoleDto): Promise<Role> {
-    const ids = data.permissions?.map((p) => p.id) ?? [];
-    const permissions = await this.resolvePermissions(ids);
-    const role = this.repo.create({ ...data, permissions });
+    const name = data.name.trim();
+    this.ensureNotReservedName(name);
+    await this.ensureUniqueName(name);
+
+    const permissions = await this.resolvePermissions(
+      data.permissions?.map((p) => p.id) ?? [],
+    );
+    const role = this.repo.create({
+      name,
+      active: data.active ?? true,
+      permissions,
+    });
     return this.repo.save(role);
   }
 
@@ -57,31 +73,100 @@ export class RoleService implements ICrudService<
       filters: { id },
       relations: { permissions: true },
     });
-    const { permissions: permissionsDto, ...rest } = data;
-    Object.assign(role, rest);
-    if (permissionsDto) {
-      const ids = permissionsDto.map((p) => p.id);
-      role.permissions = await this.resolvePermissions(ids);
-    }
+    this.ensureNotProtected(role);
 
+    if (data.name !== undefined) {
+      const name = data.name.trim();
+      this.ensureNotReservedName(name);
+      if (BASE_ROLES.includes(role.name ?? '') && name !== role.name)
+        throw AppException.conflict(
+          `El rol ${role.name} es un rol base y no se puede renombrar.`,
+        );
+      if (name !== role.name) await this.ensureUniqueName(name, id);
+      role.name = name;
+    }
+    if (data.active !== undefined) role.active = data.active;
+    if (data.permissions)
+      role.permissions = await this.resolvePermissions(
+        data.permissions.map((p) => p.id),
+      );
+
+    return this.repo.save(role);
+  }
+
+  async setPermissions(id: number, permissionIds: number[]): Promise<Role> {
+    const role = await this.findOneBy({
+      filters: { id },
+      relations: { permissions: true },
+    });
+    this.ensureNotProtected(role);
+    role.permissions = await this.resolvePermissions(permissionIds);
     return this.repo.save(role);
   }
 
   async delete(id: number): Promise<Role> {
     const role = await this.findOneBy({ filters: { id } });
+    await this.ensureCanDelete(role);
     await this.repo.remove(role);
     return role;
   }
 
   async softDelete(id: number): Promise<Role> {
+    const role = await this.findOneBy({ filters: { id } });
+    await this.ensureCanDelete(role);
     await this.repo.softDelete(id);
     return this.repo.findOneOrFail({ where: { id }, withDeleted: true });
   }
 
   async softRestore(id: number): Promise<Role> {
-    const result = await this.repo.restore(id);
-    if (!result.affected) throw new NotFoundException(`Role ${id} no existe`);
+    const role = await this.repo.findOne({ where: { id }, withDeleted: true });
+    if (!role) throw AppException.notFound('Rol no encontrado.');
+    if (role.deletedAt) {
+      await this.ensureUniqueName(
+        role.name ?? '',
+        id,
+        'Ya existe un rol activo con ese nombre.',
+      );
+      await this.repo.restore(id);
+    }
     return this.repo.findOneByOrFail({ id });
+  }
+
+  private ensureNotProtected(role: Role): void {
+    if (role.name === ROLES.SUPER_ADMIN)
+      throw AppException.conflict(
+        'El rol SuperAdmin está protegido: siempre tiene todos los permisos y no se puede modificar.',
+      );
+  }
+
+  private ensureNotReservedName(name: string): void {
+    if (name.toUpperCase() === ROLES.SUPER_ADMIN)
+      throw AppException.conflict('El nombre SuperAdmin está reservado.');
+  }
+
+  private async ensureUniqueName(
+    name: string,
+    excludeId?: number,
+    message = 'Ya existe un rol con ese nombre.',
+  ): Promise<void> {
+    const existing = await this.repo.findOne({ where: { name } });
+    if (existing && existing.id !== excludeId)
+      throw AppException.conflict(message);
+  }
+
+  private async ensureCanDelete(role: Role): Promise<void> {
+    this.ensureNotProtected(role);
+    if (BASE_ROLES.includes(role.name ?? ''))
+      throw AppException.conflict(
+        `El rol ${role.name} es un rol base y no se puede eliminar.`,
+      );
+    const users = await this.repo.manager.count(User, {
+      where: { role: { id: role.id } },
+    });
+    if (users > 0)
+      throw AppException.conflict(
+        'No se puede eliminar un rol que tiene usuarios asignados.',
+      );
   }
 
   async findOneBy(params: {
@@ -92,7 +177,7 @@ export class RoleService implements ICrudService<
       where: params.filters,
       relations: params.relations,
     });
-    if (!role) throw new NotFoundException('Role not found');
+    if (!role) throw AppException.notFound('Rol no encontrado.');
     return role;
   }
 

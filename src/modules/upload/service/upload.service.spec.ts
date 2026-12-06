@@ -1,4 +1,3 @@
-import { ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { DataSource, Repository } from 'typeorm';
 import { UploadService } from './upload.service';
@@ -100,7 +99,9 @@ describe('UploadService', () => {
     it('rechaza un id inexistente', async () => {
       repo.findOne.mockResolvedValue(null);
 
-      await expect(service.resolve(5)).rejects.toThrow('not found');
+      await expect(service.resolve(5)).rejects.toMatchObject({
+        statusCode: 404,
+      });
     });
   });
 
@@ -149,7 +150,9 @@ describe('UploadService', () => {
       repo.findOne.mockResolvedValue({ id: 5, publicId: 'x' });
       query.mockResolvedValue([{ '?column?': 1 }]);
 
-      await expect(service.deleteFile(5)).rejects.toThrow(ConflictException);
+      await expect(service.deleteFile(5)).rejects.toMatchObject({
+        statusCode: 409,
+      });
       expect(destroy).not.toHaveBeenCalled();
       expect(repo.remove).not.toHaveBeenCalled();
     });

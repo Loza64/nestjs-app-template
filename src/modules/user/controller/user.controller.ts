@@ -9,7 +9,6 @@ import {
   Body,
   Query,
   ParseIntPipe,
-  ForbiddenException,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -25,30 +24,17 @@ import { CreateUserDto, UpdateUserDto } from '../domain/dto/payload.dto';
 import { PreAuthorized } from 'src/common/decorators/pre-authorized';
 import { PERMISSIONS } from '../../../common/constants/permissions';
 
+const USER_RELATIONS = { role: { permissions: true }, photo: true };
+
 @Controller('users')
 export class UserController {
   constructor(private readonly usersService: UserService) {}
 
-  private preventSelfAction(id: number, profile: User) {
-    if (id === profile.id)
-      throw new ForbiddenException(
-        'Cannot perform this action on your profile',
-      );
-  }
-
   @Get()
-  @PreAuthorized(PERMISSIONS.READ_USER)
+  @PreAuthorized(PERMISSIONS.USERS_READ)
   @HttpCode(HttpStatus.OK)
   async findAll(@Query() query: querys) {
-    const {
-      page = 1,
-      pageSize: size = 20,
-      search,
-      blocked,
-      role,
-      deleted,
-      sort,
-    } = query;
+    const { page, pageSize, search, blocked, role, deleted, sort } = query;
 
     const baseFilter: FindOptionsWhere<User> = {
       ...(blocked !== undefined ? { blocked } : {}),
@@ -65,14 +51,15 @@ export class UserController {
     const order = parseSort<User>({
       sort,
       forbiddenFields: ['password'],
+      defaultSort: { createdAt: 'ASC', id: 'ASC' },
     });
 
     const result = await this.usersService.findBy({
       withDeleted: deleted,
       filters,
-      relations: { role: true, photo: true },
+      relations: USER_RELATIONS,
       page,
-      size,
+      size: pageSize,
       order,
     });
 
@@ -80,60 +67,59 @@ export class UserController {
   }
 
   @Get(':id')
-  @PreAuthorized(PERMISSIONS.READ_USER)
+  @PreAuthorized(PERMISSIONS.USERS_READ)
   @HttpCode(HttpStatus.OK)
   async findOne(
     @Param('id', ParseIntPipe) id: number,
   ): Promise<UserResponseDto> {
-    const user = await this.usersService.findOneBy({
-      filters: { id },
-      relations: {
-        role: true,
-        photo: true,
-      },
-    });
-    return UserMapper.toResponse(user);
+    return this.detail(id);
   }
 
   @Post()
-  @PreAuthorized(PERMISSIONS.CREATE_USER)
+  @PreAuthorized(PERMISSIONS.USERS_MANAGE)
   async create(@Body() dto: CreateUserDto): Promise<UserResponseDto> {
     const user = await this.usersService.create(dto);
-    return UserMapper.toResponse(user);
+    return this.detail(user.id);
   }
 
   @Put(':id')
-  @PreAuthorized(PERMISSIONS.UPDATE_USER)
+  @PreAuthorized(PERMISSIONS.USERS_MANAGE)
   @HttpCode(HttpStatus.OK)
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() data: UpdateUserDto,
     @Profile() profile: User,
   ): Promise<UserResponseDto> {
-    this.preventSelfAction(id, profile);
-    const user = await this.usersService.update({ id, data });
-    return UserMapper.toResponse(user);
+    await this.usersService.update({
+      id,
+      data,
+      currentUserId: profile.id,
+    });
+    return this.detail(id);
   }
 
   @Delete(':id')
-  @PreAuthorized(PERMISSIONS.DELETE_USER)
-  @HttpCode(HttpStatus.OK)
+  @PreAuthorized(PERMISSIONS.USERS_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
   async softDelete(
     @Param('id', ParseIntPipe) id: number,
     @Profile() profile: User,
-  ): Promise<UserResponseDto> {
-    this.preventSelfAction(id, profile);
-    const user = await this.usersService.softDelete(id);
-    return UserMapper.toResponse(user);
+  ): Promise<void> {
+    await this.usersService.softDelete(id, profile.id);
   }
 
   @Patch(':id/restore')
-  @PreAuthorized(PERMISSIONS.RESTORE_USER)
-  @HttpCode(HttpStatus.OK)
-  async restore(
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<UserResponseDto> {
-    const user = await this.usersService.softRestore(id);
+  @PreAuthorized(PERMISSIONS.USERS_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async restore(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.usersService.softRestore(id);
+  }
+
+  private async detail(id: number): Promise<UserResponseDto> {
+    const user = await this.usersService.findOneBy({
+      filters: { id },
+      relations: USER_RELATIONS,
+    });
     return UserMapper.toResponse(user);
   }
 }

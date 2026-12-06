@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  CallHandler,
-  ExecutionContext,
-} from '@nestjs/common';
+import { thrownBy } from 'src/common/exceptions/thrown-by';
+import { CallHandler, ExecutionContext } from '@nestjs/common';
 import { describe, expect, it, jest } from '@jest/globals';
 import { of } from 'rxjs';
 import { UploadInterceptor } from './upload.interceptor';
@@ -38,12 +35,12 @@ describe('UploadInterceptor', () => {
   });
 
   it('rechaza una petición sin archivos', () => {
-    expect(() => interceptor.intercept(contextWith({}), next)).toThrow(
-      BadRequestException,
-    );
-    expect(() =>
-      interceptor.intercept(contextWith({ files: [] }), next),
-    ).toThrow(BadRequestException);
+    expect(
+      thrownBy(() => interceptor.intercept(contextWith({}), next)),
+    ).toMatchObject({ statusCode: 400 });
+    expect(
+      thrownBy(() => interceptor.intercept(contextWith({ files: [] }), next)),
+    ).toMatchObject({ statusCode: 400 });
   });
 
   it('rechaza un tipo no permitido e indica cuál', () => {
@@ -52,11 +49,13 @@ describe('UploadInterceptor', () => {
     expect(() => interceptor.intercept(contextWith({ files }), next)).toThrow(
       'page.html',
     );
-    expect(() =>
-      interceptor.intercept(
-        contextWith({ file: file('application/x-msdownload') }),
-        next,
+    expect(
+      thrownBy(() =>
+        interceptor.intercept(
+          contextWith({ file: file('application/x-msdownload') }),
+          next,
+        ),
       ),
-    ).toThrow(BadRequestException);
+    ).toMatchObject({ statusCode: 400 });
   });
 });

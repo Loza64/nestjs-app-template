@@ -10,9 +10,7 @@ export class RoleMapper {
       id: entity.id,
       name: entity.name,
       active: entity.active,
-      permissions: entity.permissions
-        ? PermissionMapper.toResponseList(entity.permissions)
-        : undefined,
+      permissions: PermissionMapper.toResponseList(entity.permissions ?? []),
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
       deletedAt: entity.deletedAt,

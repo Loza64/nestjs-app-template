@@ -1,4 +1,3 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   afterEach,
@@ -79,9 +78,9 @@ describe('CloudinaryService', () => {
       await service.upload(Buffer.from('a'), {}).catch(() => undefined);
     const callsWhenOpen = sdk.upload.mock.calls.length;
 
-    await expect(service.upload(Buffer.from('a'), {})).rejects.toThrow(
-      ServiceUnavailableException,
-    );
+    await expect(service.upload(Buffer.from('a'), {})).rejects.toMatchObject({
+      statusCode: 503,
+    });
     expect(sdk.upload.mock.calls.length).toBe(callsWhenOpen);
   });
 });

@@ -18,6 +18,7 @@ export class UploadMapper {
       bytes: entity.bytes,
       tags: entity.tags,
       eager: entity.eager,
+      createdAt: entity.createdAt,
       blurhash: entity.blurhash,
       placeholderUrl: buildPlaceholderUrl(
         entity.secureUrl,

@@ -104,11 +104,11 @@ export class AuthController {
   }
 
   @Patch('profile/password')
+  @HttpCode(204)
   async updatePassword(
     @Profile() profile: User,
     @Body() data: ChangePasswordDto,
-  ): Promise<UserResponseDto> {
-    const updated = await this.authService.updatePassword(profile.id, data);
-    return UserMapper.toResponse(updated);
+  ): Promise<void> {
+    await this.authService.updatePassword(profile.id, data);
   }
 }

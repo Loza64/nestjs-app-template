@@ -1,11 +1,14 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { createHash, randomUUID } from 'crypto';
 
 import { User } from 'src/modules/user/domain/entity/user.entity';
 import { RefreshToken } from '../domain/entity/refresh_token.entitiy';
+import { ensureCanAuthenticate } from 'src/security/account-status';
 
+const INVALID_REFRESH_TOKEN = 'Refresh token inválido.';
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 @Injectable()
@@ -39,27 +42,23 @@ export class RefreshTokenService {
     const hashed = this.hash(incomingToken);
     const stored = await this.refreshTokenRepo.findOne({
       where: { token: hashed },
-      relations: { user: { role: { permissions: true } } },
+      relations: { user: { role: { permissions: true }, photo: true } },
     });
 
-    if (!stored) {
-      throw new UnauthorizedException('Refresh token inválido');
+    if (!stored?.user || stored.user.deletedAt) {
+      throw AppException.unauthorized(INVALID_REFRESH_TOKEN);
     }
 
     if (stored.used || stored.revoked) {
       await this.revokeFamily(stored.familyId);
-      throw new UnauthorizedException(
-        'Reuso de refresh token detectado. Todas las sesiones fueron revocadas.',
-      );
+      throw AppException.unauthorized(INVALID_REFRESH_TOKEN);
     }
 
-    if (stored.expiresAt < new Date()) {
-      throw new UnauthorizedException('Refresh token expirado');
+    if (stored.expiresAt <= new Date()) {
+      throw AppException.unauthorized('Refresh token expirado.');
     }
 
-    if (stored.user.deletedAt !== null || stored.user.blocked) {
-      throw new UnauthorizedException('Cuenta inactiva o bloqueada');
-    }
+    ensureCanAuthenticate(stored.user);
 
     stored.used = true;
     await this.refreshTokenRepo.save(stored);
@@ -77,6 +76,13 @@ export class RefreshTokenService {
     if (stored) {
       await this.revokeFamily(stored.familyId);
     }
+  }
+
+  async revokeAllForUser(userId: number): Promise<void> {
+    await this.refreshTokenRepo.update(
+      { user: { id: userId }, revoked: false },
+      { revoked: true },
+    );
   }
 
   private async revokeFamily(familyId: string): Promise<void> {

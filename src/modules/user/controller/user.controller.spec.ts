@@ -1,4 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { UserController } from './user.controller';
 import { UserService } from '../service/user.service';
@@ -17,32 +16,32 @@ describe('UserController', () => {
       update: jest.fn(() =>
         Promise.resolve({ id: 2, role: null, photo: null }),
       ),
-      softDelete: jest.fn(() =>
+      softDelete: jest.fn(() => Promise.resolve(undefined)),
+      findOneBy: jest.fn(() =>
         Promise.resolve({ id: 2, role: null, photo: null }),
       ),
     };
     controller = new UserController(service as unknown as UserService);
   });
 
-  it('un administrador no puede modificarse ni eliminarse a sí mismo', async () => {
-    await expect(controller.update(1, { blocked: true }, me)).rejects.toThrow(
-      ForbiddenException,
-    );
-    await expect(controller.softDelete(1, me)).rejects.toThrow(
-      ForbiddenException,
-    );
-    expect(service.update).not.toHaveBeenCalled();
-    expect(service.softDelete).not.toHaveBeenCalled();
-  });
-
-  it('sí puede actuar sobre otros usuarios', async () => {
+  it('pasa el usuario actual al servicio para aplicar las reglas sobre uno mismo', async () => {
     await controller.update(2, { blocked: true }, me);
     await controller.softDelete(2, me);
 
     expect(service.update).toHaveBeenCalledWith({
       id: 2,
       data: { blocked: true },
+      currentUserId: 1,
     });
-    expect(service.softDelete).toHaveBeenCalledWith(2);
+    expect(service.softDelete).toHaveBeenCalledWith(2, 1);
+  });
+
+  it('devuelve el usuario recargado con su rol, permisos y foto', async () => {
+    await controller.update(2, { name: 'Ana' }, me);
+
+    expect(service.findOneBy).toHaveBeenCalledWith({
+      filters: { id: 2 },
+      relations: { role: { permissions: true }, photo: true },
+    });
   });
 });

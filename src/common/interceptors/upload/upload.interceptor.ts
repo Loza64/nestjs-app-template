@@ -1,5 +1,5 @@
+import { AppException } from 'src/common/exceptions/app.exception';
 import {
-  BadRequestException,
   CallHandler,
   ExecutionContext,
   Injectable,
@@ -7,6 +7,9 @@ import {
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { allowedMimeTypes } from 'src/common/constants/mime-types';
+
+const invalidType = (name: string) =>
+  `Tipo de archivo no permitido: ${name}. Solo se aceptan imágenes, videos y PDF.`;
 
 @Injectable()
 export class UploadInterceptor implements NestInterceptor {
@@ -16,20 +19,18 @@ export class UploadInterceptor implements NestInterceptor {
     const files = request.files as Express.Multer.File[] | undefined;
 
     if (!file && (!files || files.length === 0))
-      throw new BadRequestException('No file uploaded');
+      throw AppException.badRequest('No se recibió ningún archivo.');
 
     if (file) {
       if (!allowedMimeTypes.includes(file.mimetype)) {
-        throw new BadRequestException(
-          'Invalid file type. Only images, videos and PDF files are allowed.',
-        );
+        throw AppException.badRequest(invalidType(file.originalname));
       }
     }
 
     if (files && files.length > 0) {
       for (const f of files) {
         if (!allowedMimeTypes.includes(f.mimetype)) {
-          throw new BadRequestException(`Invalid file type: ${f.originalname}`);
+          throw AppException.badRequest(invalidType(f.originalname));
         }
       }
     }

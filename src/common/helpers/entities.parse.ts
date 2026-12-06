@@ -1,11 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
 import {
   FindOperator,
   FindOptionsOrder,
   FindOptionsWhere,
   ILike,
+  ObjectLiteral,
 } from 'typeorm';
-import { BaseEntity } from '../entity/base';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -61,33 +61,33 @@ export function parseSearch<TEntity>(
 
 const VALID_ORDERS = ['asc', 'desc'];
 
-interface ParseSortOptions<T extends BaseEntity> {
+interface ParseSortOptions<T extends ObjectLiteral> {
   sort?: string[];
   forbiddenFields?: (keyof T)[];
   defaultSort?: FindOptionsOrder<T>;
 }
 
-export function parseSort<T extends BaseEntity>({
+export function parseSort<T extends ObjectLiteral>({
   sort,
   forbiddenFields,
   defaultSort = {},
 }: ParseSortOptions<T>): FindOptionsOrder<T> {
   if (!sort || sort.length === 0) return defaultSort;
 
-  const sortData: FindOptionsOrder<T> = {};
+  const sortData: Record<string, 'ASC' | 'DESC'> = {};
 
   sort.forEach((item) => {
     const [field, order] = item.split(',');
     if (!field || !order || !VALID_ORDERS.includes(order.toLowerCase()))
-      throw new BadRequestException(
+      throw AppException.badRequest(
         `sort inválido: "${item}", formato esperado "campo,asc"`,
       );
-    if (forbiddenFields?.includes(field as keyof T))
-      throw new BadRequestException(
+    if (forbiddenFields?.includes(field))
+      throw AppException.badRequest(
         `no se puede ordenar por el campo "${field}"`,
       );
     sortData[field] = order.toUpperCase() as 'ASC' | 'DESC';
   });
 
-  return sortData;
+  return sortData as FindOptionsOrder<T>;
 }

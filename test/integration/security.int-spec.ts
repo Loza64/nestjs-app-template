@@ -30,7 +30,7 @@ describe('Seguridad (integración)', () => {
     const role = (profile.body as UserBody).role;
 
     expect(role?.name).toBe('USER');
-    expect(role?.permissions?.map((p) => p.name)).toEqual(['CREATE_UPLOAD']);
+    expect(role?.permissions?.map((p) => p.name)).toEqual(['uploads.create']);
 
     await http(t).get('/api/users').set(bearer(session.token)).expect(403);
     await http(t).get('/api/roles').set(bearer(session.token)).expect(403);
@@ -63,7 +63,14 @@ describe('Seguridad (integración)', () => {
     await http(t)
       .get('/api/auth/profile')
       .set(bearer(session.token))
-      .expect(401);
+      .expect(403);
+    await http(t)
+      .post('/api/auth/login')
+      .send({
+        username: session.credentials.username,
+        password: session.credentials.password,
+      })
+      .expect(403);
   });
 
   it('desactivar un rol corta el acceso de sus usuarios', async () => {
@@ -80,7 +87,7 @@ describe('Seguridad (integración)', () => {
     await http(t)
       .get('/api/auth/profile')
       .set(bearer(session.token))
-      .expect(401);
+      .expect(403);
   });
 
   it('un administrador no puede modificarse ni eliminarse a sí mismo', async () => {

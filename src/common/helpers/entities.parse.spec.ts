@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { thrownBy } from 'src/common/exceptions/thrown-by';
 import { describe, expect, it } from '@jest/globals';
 import { FindOperator } from 'typeorm';
 import { parseSearch, parseSort } from './entities.parse';
@@ -53,9 +53,9 @@ describe('parseSort', () => {
   it.each([['name'], ['name,up'], [',asc']])(
     'rechaza el formato inválido "%s"',
     (item) => {
-      expect(() => parseSort<User>({ sort: [item] })).toThrow(
-        BadRequestException,
-      );
+      expect(thrownBy(() => parseSort<User>({ sort: [item] }))).toMatchObject({
+        statusCode: 400,
+      });
     },
   );
 

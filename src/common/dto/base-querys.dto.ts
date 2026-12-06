@@ -1,18 +1,17 @@
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
-  IsInt,
   IsOptional,
   IsString,
   Matches,
-  Max,
-  Min,
+  MaxLength,
 } from 'class-validator';
 import { ToBoolean } from '../decorators/dto';
 import { ApiProperty } from '@nestjs/swagger';
+import { PaginationQuery } from './pagination-query.dto';
 
-export default class BaseQuerys {
+export default class BaseQuerys extends PaginationQuery {
   @ApiProperty({
     description:
       'Campos por los cuales ordenar, formato "campo,asc" o "campo,desc"',
@@ -21,6 +20,9 @@ export default class BaseQuerys {
     required: false,
   })
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? [value] : value,
+  )
   @IsArray()
   @IsString({ each: true })
   @Matches(/^\w+,(asc|desc)$/i, {
@@ -30,19 +32,8 @@ export default class BaseQuerys {
   sort?: string[];
 
   @IsOptional()
-  @IsInt()
-  @Type(() => Number)
-  page: number = 1;
-
-  @IsOptional()
-  @IsInt()
-  @Type(() => Number)
-  @Min(1)
-  @Max(500)
-  pageSize: number = 50;
-
-  @IsOptional()
   @IsString()
+  @MaxLength(100)
   search?: string;
 
   @IsOptional()

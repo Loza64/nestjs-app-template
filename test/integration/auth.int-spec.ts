@@ -97,8 +97,14 @@ describe('Auth (integración)', () => {
       .send({
         currentPassword: session.credentials.password,
         newPassword: 'NewPassword456',
+        confirmNewPassword: 'NewPassword456',
       })
-      .expect(200);
+      .expect(204);
+
+    await http(t)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: session.refreshToken })
+      .expect(401);
 
     await http(t)
       .post('/api/auth/login')
@@ -119,8 +125,19 @@ describe('Auth (integración)', () => {
       .send({
         currentPassword: 'NotMyPassword1',
         newPassword: 'NewPassword456',
+        confirmNewPassword: 'NewPassword456',
       })
       .expect(400);
+  });
+
+  it('se puede iniciar sesión con el email en lugar del usuario', async () => {
+    const session = await signup(t);
+
+    await login(
+      t,
+      session.credentials.email.toUpperCase(),
+      session.credentials.password,
+    );
   });
 
   it('el perfil se puede actualizar', async () => {

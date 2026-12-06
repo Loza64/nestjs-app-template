@@ -1,10 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { CloudinaryService } from 'src/integrations/cloudinary/cloudinary.service';
@@ -109,13 +104,14 @@ export class UploadService {
   }
 
   async deleteFile(id: number): Promise<Upload> {
-    if (!id) throw new BadRequestException('id is required');
+    if (!id) throw AppException.badRequest('El id del archivo es obligatorio.');
 
     const upload = await this.uploadRepo.findOne({ where: { id } });
-    if (!upload) throw new NotFoundException(`File with id ${id} not found`);
+    if (!upload)
+      throw AppException.notFound(`No existe el archivo con id ${id}.`);
 
     if (await this.isInUse(id))
-      throw new ConflictException(
+      throw AppException.conflict(
         'El archivo está en uso. Quítalo de las entidades que lo usan antes de eliminarlo.',
       );
 
@@ -128,7 +124,8 @@ export class UploadService {
       where: { id },
       relations: { owner: true },
     });
-    if (!upload) throw new NotFoundException(`File with id ${id} not found`);
+    if (!upload)
+      throw AppException.notFound(`No existe el archivo con id ${id}.`);
     return upload;
   }
 
@@ -140,10 +137,11 @@ export class UploadService {
       where: { id },
       relations: { owner: true },
     });
-    if (!upload) throw new NotFoundException(`File with id ${id} not found`);
+    if (!upload)
+      throw AppException.notFound(`No existe el archivo con id ${id}.`);
 
     if (options.ownerId !== undefined && upload.owner?.id !== options.ownerId)
-      throw new ForbiddenException(
+      throw AppException.forbidden(
         'Solo puedes usar archivos que hayas subido tú.',
       );
 
@@ -151,7 +149,7 @@ export class UploadService {
       options.resourceTypes &&
       !options.resourceTypes.includes(upload.resourceType as UploadResourceType)
     )
-      throw new BadRequestException(
+      throw AppException.badRequest(
         `El archivo debe ser de tipo: ${options.resourceTypes.join(', ')}.`,
       );
 
@@ -229,7 +227,7 @@ export class UploadService {
     const result = await paginate<Upload>(
       this.uploadRepo,
       { page: params.page, limit: params.size },
-      { order: { id: 'DESC' } },
+      { order: { createdAt: 'DESC', id: 'DESC' } },
     );
     return new PaginationParser<Upload>(result);
   }

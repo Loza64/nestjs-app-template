@@ -1,10 +1,5 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { AppException } from 'src/common/exceptions/app.exception';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RequestWithUser } from 'src/common/models/request-with-user';
 import { PRE_AUTHORIZED_KEY } from 'src/common/decorators/pre-authorized';
@@ -24,7 +19,7 @@ export class PermissionsGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
     const user = request.user;
 
-    if (!user) throw new UnauthorizedException('User not authenticated');
+    if (!user) throw AppException.unauthorized();
 
     const isSuperAdmin = user.role?.name === 'SUPER_ADMIN';
     const hasPermission = user.role?.permissions?.some(
@@ -32,7 +27,9 @@ export class PermissionsGuard implements CanActivate {
     );
 
     if (!isSuperAdmin && !hasPermission) {
-      throw new ForbiddenException('Permission denied');
+      throw AppException.forbidden(
+        'No tienes permiso para realizar esta acción.',
+      );
     }
 
     return true;

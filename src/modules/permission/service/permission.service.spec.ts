@@ -1,4 +1,3 @@
-import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Repository } from 'typeorm';
 import { PermissionService } from './permission.service';
@@ -31,16 +30,16 @@ describe('PermissionService', () => {
   it('upsert inserta solo si el permiso no existe', async () => {
     findOne
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: 1, name: 'READ_USER' });
+      .mockResolvedValueOnce({ id: 1, name: 'users.read' });
 
-    await service.upsert({ name: 'READ_USER' });
-    await service.upsert({ name: 'READ_USER' });
+    await service.upsert({ name: 'users.read' });
+    await service.upsert({ name: 'users.read' });
 
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('update cambia el título y guarda', async () => {
-    findOne.mockResolvedValue({ id: 1, name: 'READ_USER', title: null });
+    findOne.mockResolvedValue({ id: 1, name: 'users.read', title: null });
 
     const updated = await service.update({
       id: 1,
@@ -49,7 +48,7 @@ describe('PermissionService', () => {
 
     expect(updated).toEqual({
       id: 1,
-      name: 'READ_USER',
+      name: 'users.read',
       title: 'Ver usuarios',
     });
   });
@@ -57,8 +56,8 @@ describe('PermissionService', () => {
   it('devuelve 404 si el permiso no existe', async () => {
     findOne.mockResolvedValue(null);
 
-    await expect(service.findOneBy({ filters: { id: 1 } })).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(
+      service.findOneBy({ filters: { id: 1 } }),
+    ).rejects.toMatchObject({ statusCode: 404 });
   });
 });

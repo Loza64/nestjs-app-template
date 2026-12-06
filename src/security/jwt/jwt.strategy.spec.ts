@@ -1,4 +1,3 @@
-import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { JwtStrategy } from './jwt.strategy';
@@ -37,17 +36,33 @@ describe('JwtStrategy.validate', () => {
   it.each([
     ['no existe', null],
     ['está eliminada', activeUser({ deletedAt: new Date() })],
-    ['está bloqueada', activeUser({ blocked: true })],
-    ['no tiene rol', activeUser({ role: null })],
+  ])('responde 401 si la cuenta %s', async (_case, user) => {
+    profile.mockResolvedValue(user);
+
+    await expect(strategy.validate({ sub: 1 })).rejects.toMatchObject({
+      statusCode: 401,
+      message: 'Credenciales inválidas.',
+    });
+  });
+
+  it.each([
+    ['está bloqueada', activeUser({ blocked: true }), 'Usuario bloqueado.'],
+    [
+      'no tiene rol',
+      activeUser({ role: null }),
+      'El rol del usuario está inactivo.',
+    ],
     [
       'tiene el rol desactivado',
       activeUser({ role: { name: 'USER', active: false } as User['role'] }),
+      'El rol del usuario está inactivo.',
     ],
-  ])('rechaza el token si la cuenta %s', async (_case, user) => {
+  ])('responde 403 si la cuenta %s', async (_case, user, message) => {
     profile.mockResolvedValue(user);
 
-    await expect(strategy.validate({ sub: 1 })).rejects.toThrow(
-      UnauthorizedException,
-    );
+    await expect(strategy.validate({ sub: 1 })).rejects.toMatchObject({
+      statusCode: 403,
+      message: message,
+    });
   });
 });

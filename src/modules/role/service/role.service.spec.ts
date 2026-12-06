@@ -1,4 +1,3 @@
-import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Repository } from 'typeorm';
 import { RoleService } from './role.service';
@@ -13,6 +12,9 @@ describe('RoleService', () => {
     save: AsyncMock;
     findOne: AsyncMock;
     restore: AsyncMock;
+    softDelete: AsyncMock;
+    findOneOrFail: AsyncMock;
+    manager: { count: AsyncMock };
   };
   let findBy: AsyncMock;
   let service: RoleService;
@@ -23,6 +25,9 @@ describe('RoleService', () => {
       save: jest.fn((data) => Promise.resolve(data)),
       findOne: jest.fn(),
       restore: jest.fn(),
+      softDelete: jest.fn(),
+      findOneOrFail: jest.fn(),
+      manager: { count: jest.fn(() => Promise.resolve(0)) },
     };
     findBy = jest.fn();
     service = new RoleService(
@@ -58,7 +63,7 @@ describe('RoleService', () => {
         active: true,
         permissions: [{ id: 1 }, { id: 99 }],
       }),
-    ).rejects.toThrow(NotFoundException);
+    ).rejects.toMatchObject({ statusCode: 404 });
     expect(repo.save).not.toHaveBeenCalled();
   });
 
@@ -85,9 +90,78 @@ describe('RoleService', () => {
     repo.findOne.mockResolvedValue(null);
     repo.restore.mockResolvedValue({ affected: 0 });
 
-    await expect(service.findOneBy({ filters: { id: 9 } })).rejects.toThrow(
-      NotFoundException,
+    await expect(
+      service.findOneBy({ filters: { id: 9 } }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service.softRestore(9)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  });
+
+  it('el rol SUPER_ADMIN no se puede modificar, eliminar ni cambiar de permisos', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 1,
+      name: 'SUPER_ADMIN',
+      permissions: [],
+    });
+
+    await expect(
+      service.update({ id: 1, data: { active: false } }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    await expect(service.softDelete(1)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    await expect(service.setPermissions(1, [])).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it('el nombre SUPER_ADMIN está reservado', async () => {
+    await expect(
+      service.create({ name: 'super_admin', active: true }),
+    ).rejects.toThrow('El nombre SuperAdmin está reservado.');
+  });
+
+  it('no permite nombres de rol duplicados', async () => {
+    repo.findOne.mockResolvedValue({ id: 7, name: 'SUPPORT' });
+
+    await expect(
+      service.create({ name: 'SUPPORT', active: true }),
+    ).rejects.toThrow('Ya existe un rol con ese nombre.');
+  });
+
+  it('los roles base no se renombran ni se eliminan', async () => {
+    repo.findOne.mockResolvedValue({ id: 2, name: 'ADMIN', permissions: [] });
+
+    await expect(
+      service.update({ id: 2, data: { name: 'JEFES' } }),
+    ).rejects.toThrow('es un rol base y no se puede renombrar');
+    await expect(service.softDelete(2)).rejects.toThrow(
+      'es un rol base y no se puede eliminar',
     );
-    await expect(service.softRestore(9)).rejects.toThrow(NotFoundException);
+  });
+
+  it('no elimina un rol que tiene usuarios asignados', async () => {
+    repo.findOne.mockResolvedValue({ id: 8, name: 'SUPPORT' });
+    repo.manager.count.mockResolvedValue(3);
+
+    await expect(service.softDelete(8)).rejects.toThrow(
+      'No se puede eliminar un rol que tiene usuarios asignados.',
+    );
+    expect(repo.softDelete).not.toHaveBeenCalled();
+  });
+
+  it('setPermissions reemplaza la lista completa de permisos', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 8,
+      name: 'SUPPORT',
+      permissions: [{ id: 5 }],
+    });
+    findBy.mockResolvedValue({ data: [{ id: 1 }, { id: 2 }] });
+
+    const role = await service.setPermissions(8, [1, 2]);
+
+    expect(role.permissions).toEqual([{ id: 1 }, { id: 2 }]);
   });
 });

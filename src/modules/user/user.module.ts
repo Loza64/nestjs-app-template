@@ -5,6 +5,7 @@ import { Role } from '../role/domain/entity/role.entity';
 import { CryptoModule } from 'src/integrations/crypto/crypto.module';
 import { RoleModule } from '../role/role.module';
 import { UploadModule } from '../upload/upload.module';
+import { RefreshTokenModule } from '../refresh_token/refresh_token.module';
 import { UserService } from './service/user.service';
 import { UserController } from './controller/user.controller';
 import { SuperAdminSeeder } from './seeders/super-admin.seeder';
@@ -15,6 +16,7 @@ import { SuperAdminSeeder } from './seeders/super-admin.seeder';
     CryptoModule,
     RoleModule,
     UploadModule,
+    RefreshTokenModule,
   ],
   providers: [UserService, SuperAdminSeeder],
   controllers: [UserController],
