@@ -9,10 +9,10 @@ export abstract class BaseEntity {
   @PrimaryGeneratedColumn()
   id: number = 0;
 
-  @CreateDateColumn({ type: 'timestamptz', select: false })
+  @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date = new Date();
 
-  @UpdateDateColumn({ type: 'timestamptz', select: false })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date = new Date();
 
   @DeleteDateColumn({ type: 'timestamptz', nullable: true, default: null })
