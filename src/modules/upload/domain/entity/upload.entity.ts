@@ -48,8 +48,8 @@ export class Upload extends BaseEntity {
 
   @Column({ type: 'jsonb', nullable: true })
   eager:
-    | { url: string; secureUrl: string; width: number; height: number }[]
-    | null = null;
+    { url: string; secureUrl: string; width: number; height: number }[] | null =
+    null;
 
   @Column({ type: 'text', array: true, nullable: true })
   tags: string[] | null = null;

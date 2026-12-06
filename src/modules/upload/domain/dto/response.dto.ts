@@ -10,6 +10,5 @@ export class UploadResponseDto {
   bytes!: number | null;
   tags!: string[] | null;
   eager!:
-    | { url: string; secureUrl: string; width: number; height: number }[]
-    | null;
+    { url: string; secureUrl: string; width: number; height: number }[] | null;
 }

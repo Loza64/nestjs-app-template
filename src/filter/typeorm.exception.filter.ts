@@ -25,8 +25,7 @@ export class TypeOrmExceptionFilter implements ExceptionFilter {
     let message = 'Database query failed';
 
     const driverError = exception.driverError as unknown as
-      | PostgresError
-      | undefined;
+      PostgresError | undefined;
 
     if (driverError) {
       switch (driverError.code) {

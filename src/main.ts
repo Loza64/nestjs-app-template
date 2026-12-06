@@ -6,6 +6,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { HttpExceptionFilter } from './filter/http.exception.filter';
 import { TypeOrmExceptionFilter } from './filter/typeorm.exception.filter';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { apiReference } from '@scalar/nestjs-api-reference';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -85,7 +86,14 @@ async function bootstrap() {
       .build();
 
     const document = SwaggerModule.createDocument(app, config);
-    SwaggerModule.setup('docs', app, document);
+    app.use(
+      '/docs',
+      apiReference({
+        content: document,
+        pageTitle: 'nest-app-template | API Reference',
+        darkMode: true,
+      }),
+    );
   }
 
   const port = configService.get<number>('PORT') || 3000;

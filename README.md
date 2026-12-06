@@ -13,14 +13,14 @@ Una base de proyecto pensada para equipos que necesitan arrancar rapido sin sacr
 - **Resiliente a fallos externos:** las llamadas a servicios externos (Cloudinary, etc.) pasan por circuit breakers (`opossum`) con estado consultable en `/health/circuit-breakers`.
 - **Jobs programados sin acoplarse a una libreria:** wrapper propio sobre `node-cron` (`Scheduler`/`CronJob`) para correr tareas periodicas de forma consistente.
 - **Operable desde el primer arranque:** roles, permisos y usuario `SUPER_ADMIN` se inicializan de forma idempotente.
-- **Listo para contenedores:** imagen multi-stage basada en Node 22 Alpine.
+- **Listo para contenedores:** imagen multi-stage basada en Node 26 Alpine.
 
 ## Stack
 
 | Capa | Tecnologia |
 | --- | --- |
-| Runtime | Node.js 22, TypeScript |
-| Framework | NestJS 11 |
+| Runtime | Node.js 26 LTS, TypeScript 6 |
+| Framework | NestJS 12 |
 | API | Express, Swagger |
 | Datos | PostgreSQL, TypeORM 0.3 |
 | Seguridad | JWT, Passport, bcrypt |
@@ -33,7 +33,7 @@ Una base de proyecto pensada para equipos que necesitan arrancar rapido sin sacr
 
 ## Requisitos
 
-- Node.js 22 o superior
+- Node.js 26 (LTS) o superior
 - pnpm habilitado mediante Corepack
 - PostgreSQL accesible desde la aplicacion
 - Credenciales de Cloudinary si se utilizaran uploads
@@ -85,7 +85,7 @@ corepack enable
 
 La API queda disponible en `http://localhost:3000/api`.
 
-Cuando `NODE_ENV=develop`, Swagger se publica en `http://localhost:3000/docs`.
+Cuando `NODE_ENV=develop`, la documentación de la API (Scalar, generada desde el OpenAPI de `@nestjs/swagger`) se publica en `http://localhost:3000/docs`.
 
 ## Docker
 

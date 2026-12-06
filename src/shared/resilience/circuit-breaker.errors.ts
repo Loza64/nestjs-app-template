@@ -1,8 +1,5 @@
 type OpossumErrorCode =
-  | 'EOPENBREAKER'
-  | 'ETIMEDOUT'
-  | 'ESHUTDOWN'
-  | 'ESEMLOCKED';
+  'EOPENBREAKER' | 'ETIMEDOUT' | 'ESHUTDOWN' | 'ESEMLOCKED';
 
 const hasCode = (err: unknown, code: OpossumErrorCode): boolean =>
   typeof err === 'object' &&

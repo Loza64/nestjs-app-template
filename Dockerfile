@@ -1,7 +1,7 @@
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 RUN apk add --no-cache python3 make g++ libc6-compat
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 WORKDIR /app
 
@@ -17,7 +17,7 @@ RUN pnpm build
 
 RUN pnpm prune --prod --ignore-scripts
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 
 ENV NODE_ENV=production
 
