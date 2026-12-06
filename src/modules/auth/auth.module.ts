@@ -10,6 +10,7 @@ import { RefreshTokenModule } from '../refresh_token/refresh_token.module';
 import { AuthService } from './services/auth.service';
 import { AuthController } from './controller/auth.controller';
 import { JwtStrategy } from 'src/security/jwt/jwt.strategy';
+import { UploadModule } from '../upload/upload.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { JwtStrategy } from 'src/security/jwt/jwt.strategy';
     PassportModule,
     CryptoModule,
     RefreshTokenModule,
+    UploadModule,
     TypeOrmModule.forFeature([Permission, Role, User]),
   ],
   providers: [AuthService, JwtStrategy],

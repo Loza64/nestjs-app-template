@@ -1,4 +1,13 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import IdDto from 'src/common/dto/id.dto';
 import { PartialType, OmitType } from '@nestjs/mapped-types';
 
 export class ChangePasswordDto {
@@ -41,7 +50,12 @@ export class SignUpDto {
 
 export class UpdateProfileDto extends PartialType(
   OmitType(SignUpDto, ['password'] as const),
-) {}
+) {
+  @ValidateNested()
+  @Type(() => IdDto)
+  @IsOptional()
+  photo?: IdDto;
+}
 
 export class RefreshTokenDto {
   @IsNotEmpty({ message: 'El refresh token es obligatorio' })

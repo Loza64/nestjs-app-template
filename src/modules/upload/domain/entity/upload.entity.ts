@@ -1,11 +1,12 @@
 import { BaseEntity } from 'src/common/entity/base';
 import { User } from 'src/modules/user/domain/entity/user.entity';
-import { Entity, Column, OneToOne } from 'typeorm';
+import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 
 @Entity('uploads')
 export class Upload extends BaseEntity {
-  @OneToOne(() => User, (user) => user.photo)
-  user: User | null = null;
+  @ManyToOne(() => User, { nullable: true, eager: false, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'owner_id' })
+  owner: User | null = null;
 
   @Column({ type: 'varchar', unique: true, nullable: false })
   publicId!: string;
@@ -56,4 +57,7 @@ export class Upload extends BaseEntity {
 
   @Column({ type: 'boolean', default: false })
   placeholder: boolean = false;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  blurhash: string | null = null;
 }

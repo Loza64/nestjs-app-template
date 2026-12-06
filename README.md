@@ -21,7 +21,7 @@ Una base de proyecto pensada para equipos que necesitan arrancar rapido sin sacr
 | --- | --- |
 | Runtime | Node.js 26 LTS, TypeScript 6 |
 | Framework | NestJS 12 |
-| API | Express, Swagger |
+| API | Express, OpenAPI + Scalar |
 | Datos | PostgreSQL, TypeORM 0.3 |
 | Seguridad | JWT, Passport, bcrypt |
 | Archivos | Cloudinary, Multer |
@@ -38,10 +38,10 @@ Una base de proyecto pensada para equipos que necesitan arrancar rapido sin sacr
 - PostgreSQL accesible desde la aplicacion
 - Credenciales de Cloudinary si se utilizaran uploads
 
-Habilita pnpm si tu instalacion aun no lo tiene:
+Instala pnpm si aun no lo tienes (Node 25+ ya no incluye corepack):
 
 ```bash
-corepack enable
+npm install -g pnpm
 ```
 
 ## Inicio local
@@ -85,7 +85,7 @@ corepack enable
 
 La API queda disponible en `http://localhost:3000/api`.
 
-Cuando `NODE_ENV=develop`, la documentación de la API (Scalar, generada desde el OpenAPI de `@nestjs/swagger`) se publica en `http://localhost:3000/docs`.
+Con `NODE_ENV=develop`, la documentacion de la API queda en `http://localhost:3000/scalar-api` (ver [Documentacion de la API](#documentacion-de-la-api)).
 
 ## Docker
 
@@ -101,14 +101,14 @@ El contenedor recibe las variables desde `.env`. Para usar PostgreSQL en otro co
 La imagen ejecuta esta secuencia durante el build:
 
 ```text
-pnpm install --frozen-lockfile -> pnpm test -> pnpm build -> pnpm prune --prod
+pnpm install --frozen-lockfile -> pnpm test:unit -> pnpm build -> pnpm prune --prod
 ```
 
 ## Configuracion
 
 | Variable | Uso |
 | --- | --- |
-| `NODE_ENV` | `develop` habilita Swagger; `production` desactiva `synchronize`, activa SSL de PostgreSQL y exige `https://` en `CORS_ORIGINS`. |
+| `NODE_ENV` | `develop` habilita la documentacion en `/scalar-api`; `production` desactiva `synchronize`, activa SSL de PostgreSQL y exige `https://` en `CORS_ORIGINS`. |
 | `PORT` | Puerto HTTP de la API. |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Conexion PostgreSQL. |
 | `DB_POOL_MAX`, `DB_POOL_MIN` | Limites del pool de conexiones. |
@@ -131,12 +131,12 @@ No guardes secretos reales en el repositorio. Usa un gestor de secretos en CI/CD
 Los seeders se ejecutan durante `onApplicationBootstrap`:
 
 1. `PermissionsSeeder` registra los permisos definidos en `src/common/constants/permissions.ts`.
-2. `RolesSeeder` registra `SUPER_ADMIN` y `ADMIN` mediante `upsert`.
+2. `RolesSeeder` registra `SUPER_ADMIN`, `ADMIN` y `USER` mediante `upsert`. `USER` es el rol que recibe el registro público; nace solo con `CREATE_UPLOAD` para que el usuario pueda subir su foto de perfil.
 3. `SuperAdminSeeder` espera explicitamente a `RolesSeeder`, verifica si ya existe un usuario con rol `SUPER_ADMIN` y, si no existe, crea el usuario configurado en `.env` con la contrasena hasheada mediante bcrypt.
 
 El proceso es idempotente. Si ya existe un super-admin, un usuario con el mismo email o username, o faltan las variables del super-admin, el seeder no sobrescribe datos existentes.
 
-> En produccion `synchronize` esta desactivado. Usa migraciones gestionadas para evolucionar el esquema.
+> En desarrollo no hace falta crear tablas ni correr migraciones: con `synchronize` TypeORM crea y actualiza el esquema al arrancar. En produccion `synchronize` esta desactivado; ahi el esquema se evoluciona con migraciones o scripts SQL revisados.
 
 ## Diagrama de base de datos
 
@@ -145,7 +145,8 @@ El siguiente diagrama resume las entidades TypeORM y sus relaciones:
 ```mermaid
 erDiagram
     ROLES ||--o{ USERS : "role_id"
-    UPLOADS o|--o| USERS : "photo_id"
+    UPLOADS |o--o{ USERS : "photo_id"
+    USERS |o--o{ UPLOADS : "owner_id"
     ROLES ||--o{ ROLE_PERMISSIONS : "role_id"
     PERMISSIONS ||--o{ ROLE_PERMISSIONS : "permission_id"
     USERS ||--o{ REFRESH_TOKENS : "user_id"
@@ -161,7 +162,7 @@ erDiagram
 
     USERS {
         int id PK
-        int photo_id FK, UK
+        int photo_id FK
         int role_id FK
         varchar username UK
         varchar name
@@ -176,6 +177,7 @@ erDiagram
 
     UPLOADS {
         int id PK
+        int owner_id FK
         varchar publicId UK
         varchar url
         varchar secureUrl
@@ -192,6 +194,7 @@ erDiagram
         jsonb eager
         text tags
         boolean placeholder
+        varchar blurhash
         timestamptz createdAt
         timestamptz updatedAt
         timestamptz deletedAt
@@ -222,58 +225,52 @@ erDiagram
     }
 ```
 
-## API principal
+## Documentacion de la API
 
-Todas las rutas usan el prefijo `/api`.
+Con `NODE_ENV=develop`, la referencia interactiva de la API (Scalar, generada desde el OpenAPI de `@nestjs/swagger`) con todos los endpoints, esquemas, permisos y pruebas en vivo esta en:
 
-### Auth
+- **http://localhost:3000/scalar-api**
 
-| Metodo | Ruta | Acceso |
-| --- | --- | --- |
-| `POST` | `/auth/login` | Publico |
-| `POST` | `/auth/signup` | Publico |
-| `POST` | `/auth/refresh` | Publico |
-| `POST` | `/auth/logout` | Publico |
-| `GET` | `/auth/profile` | JWT |
-| `PATCH` | `/auth/profile` | JWT |
-| `PATCH` | `/auth/profile/password` | JWT |
+Todas las rutas de la API usan el prefijo `/api` (por ejemplo `http://localhost:3000/api/auth/login`). Fuera de `develop` la documentacion no se expone.
 
-### Usuarios
-
-| Metodo | Ruta | Acceso |
-| --- | --- | --- |
-| `GET` | `/users` | Permiso de lectura |
-| `GET` | `/users/:id` | Permiso de lectura |
-| `POST` | `/users` | Permiso de creacion |
-| `PUT` | `/users/:id` | Permiso de actualizacion |
-| `DELETE` | `/users/:id` | Permiso de eliminacion |
-| `PATCH` | `/users/:id/restore` | Permiso de restauracion |
-
-La lista de usuarios soporta paginacion, busqueda, ordenamiento, filtro por rol, estado bloqueado y registros eliminados.
-
-### Roles y permisos
-
-Los modulos `RoleModule` y `PermissionModule` gestionan el catalogo de roles y permisos. Un usuario `SUPER_ADMIN` supera la comprobacion de permisos; los demas usuarios necesitan que su rol tenga el permiso requerido.
-
-### Uploads
-
-| Metodo | Ruta | Descripcion |
-| --- | --- | --- |
-| `POST` | `/uploads` | Sube un archivo |
-| `POST` | `/uploads/many` | Sube varios archivos |
-| `GET` | `/uploads` | Lista archivos con paginacion |
-| `GET` | `/uploads/:id` | Consulta metadata |
-| `DELETE` | `/uploads/:id` | Elimina archivo y metadata |
+## Archivos (uploads)
 
 Los tipos MIME permitidos se centralizan en `src/common/constants/mime-types.ts`.
 
-Un job periodico (`OrphanUploadsCleanupJob`) borra en batch, via el circuit breaker de Cloudinary, los uploads que nunca quedaron asociados a un usuario. Ver [Jobs programados](#jobs-programados-node-cron).
+Los uploads funcionan como una **libreria de archivos reutilizable** (al estilo de la Media Library de Strapi): primero se sube el archivo a `POST /uploads`, que devuelve su `id`, y despues cualquier entidad lo referencia mandando solo ese id. **Un mismo archivo puede estar en varias entidades a la vez.**
 
-### Salud / observabilidad
+- Cada upload guarda quien lo subio (`owner`).
+- Un archivo esta **en uso** si alguna entidad lo referencia. `UploadService` lo detecta solo, leyendo de los metadatos de TypeORM todas las relaciones que apuntan a `Upload` (columnas FK y tablas intermedias). Un modulo nuevo queda cubierto con solo declarar la relacion.
+- `DELETE /uploads/:id` responde `409` si el archivo esta en uso: primero hay que quitarlo de las entidades que lo usan.
+- Un job periodico (`OrphanUploadsCleanupJob`) borra, via el circuit breaker de Cloudinary, los archivos que **ninguna entidad referencia** y tienen mas de `ORPHAN_UPLOADS_MIN_AGE_MINUTES` (el margen para subir el archivo y luego guardar la entidad). Ver [Jobs programados](#jobs-programados-node-cron).
+- Reemplazar un archivo en una entidad (por ejemplo cambiar la foto de perfil) **no borra el anterior**, porque podria usarse en otro lado. Si queda sin uso, lo limpia el job.
 
-| Metodo | Ruta | Descripcion |
-| --- | --- | --- |
-| `GET` | `/health/circuit-breakers` | Estado (`closed`/`open`/`halfOpen`) y estadisticas de cada circuit breaker registrado. Publico. |
+**Placeholders para la carga de imagenes.** Cada imagen trae dos campos para mostrar una version borrosa mientras carga la real:
+
+- `blurhash`: texto corto (unos 30 caracteres) calculado al subir la imagen con `sharp` + `blurhash` y guardado en la tabla. El front lo decodifica al instante, sin peticiones extra (`react-blurhash`, `angular-blurhash`, `blurhash`...). Si la imagen no se puede procesar (por ejemplo un SVG) queda en `null`.
+- `placeholderUrl`: URL de Cloudinary de una version diminuta y desenfocada (`w_40,e_blur:1000,q_auto:low,f_auto`). No se guarda: se arma a partir de `secureUrl`, asi que funciona tambien con imagenes subidas antes. Sirve con un simple `<img>`.
+
+Para videos y PDF ambos campos son `null`.
+
+La foto de perfil es el primer uso: el usuario sube la imagen en `POST /uploads` y la asigna con `PUT /auth/profile/photo` enviando `{ "id": 5 }` (o junto al resto del perfil en `PATCH /auth/profile` como `{ "photo": { "id": 5 } }`). `DELETE /auth/profile/photo` la quita: la foto es opcional y queda en `null`, y el archivo sigue en la libreria hasta que el job de huerfanos lo limpie. En autoservicio solo puede usar imagenes que subio el mismo; desde la administracion de usuarios se puede usar cualquier imagen de la libreria. El rol `USER` nace con `CREATE_UPLOAD` para esto.
+
+### Como usar archivos en un modulo nuevo (productos, expedientes, categorias...)
+
+1. **Relacion en la entidad.** Una imagen: `@ManyToOne(() => Upload, { nullable: true, onDelete: 'SET NULL' })` con `@JoinColumn({ name: 'image_id' })` (usa `ManyToOne`, no `OneToOne`, para que el archivo se pueda compartir). Varias (galeria, adjuntos de un expediente): `@ManyToMany(() => Upload)` con `@JoinTable({ name: 'product_images' })`.
+2. **El DTO recibe ids**, no archivos: `image?: IdDto` o `files?: IdDto[]`. El cliente sube primero a `POST /uploads` y luego crea o actualiza la entidad con los ids.
+3. **Valida cada archivo con `resolve`** antes de guardar:
+
+   ```ts
+   product.image = await this.uploadService.resolve(dto.image.id, {
+     resourceTypes: ['image'], // o ['raw'] para PDF, etc.
+     ownerId: user.id,         // solo en flujos de autoservicio
+   });
+   product.files = await Promise.all(dto.files.map((f) => this.uploadService.resolve(f.id)));
+   await this.repo.save(product);
+   ```
+
+   `resolve` valida que exista, el tipo y (si pasas `ownerId`) quien lo subio. No reserva el archivo: el mismo puede usarse en otras entidades.
+4. **Al reemplazar o quitar un archivo** no lo borres a mano: si nadie mas lo usa, el job lo elimina.
 
 ## Arquitectura
 
@@ -296,7 +293,8 @@ src/
 │   ├── resilience/  CircuitBreakerFactory, CircuitBreakerRegistry y helpers de error de opossum
 │   └── scheduler/   Wrapper propio sobre node-cron (Scheduler, CronJob, NodeCronScheduler)
 ├── app.module.ts    Composicion de la aplicacion
-└── main.ts          Bootstrap HTTP, CORS, pipes, filtros y Swagger
+├── app.setup.ts     CORS, pipes, filtros y prefijo /api (compartido con los tests)
+└── main.ts          Bootstrap HTTP y documentacion en /scalar-api
 ```
 
 ### Convenciones de seguridad
@@ -438,10 +436,11 @@ Con esto alcanza: no hace falta tocar `NodeCronScheduler` ni `SchedulerModule`. 
 | `pnpm start` | Arranque normal |
 | `pnpm start:prod` | Ejecuta `dist/main` |
 | `pnpm build` | Compila a `dist/` |
-| `pnpm test` | Ejecuta tests unitarios |
-| `pnpm test:watch` | Tests en modo watch |
-| `pnpm test:cov` | Tests con cobertura |
-| `pnpm test:e2e` | Tests end-to-end |
+| `pnpm test` | Ejecuta toda la suite (unitarios + integracion) |
+| `pnpm test:unit` | Solo tests unitarios |
+| `pnpm test:integration` | Solo tests de integracion (requiere Docker o `TEST_DATABASE_URL`) |
+| `pnpm test:watch` | Tests unitarios en modo watch |
+| `pnpm test:cov` | Suite completa con cobertura |
 | `pnpm lint` | Comprueba ESLint |
 | `pnpm lint:fix` | Corrige problemas automaticos de ESLint |
 | `pnpm format` | Formatea codigo fuente y tests |
@@ -450,9 +449,41 @@ Antes de abrir un pull request:
 
 ```bash
 pnpm lint
-pnpm test -- --runInBand
+pnpm test
 pnpm build
 ```
+
+## Pruebas
+
+La suite sigue la piramide de pruebas: muchos tests unitarios rapidos en la base y menos tests de integracion, mas lentos, que prueban la aplicacion completa de punta a punta.
+
+| Capa | Donde | Que prueba | Dependencias |
+| --- | --- | --- | --- |
+| Unitarias | `src/**/*.spec.ts`, junto al codigo | Servicios, guards, estrategia JWT, filtros de errores, interceptores, mappers, validacion de DTOs, circuit breakers, scheduler, jobs y seeders, con sus dependencias simuladas | Ninguna |
+| Integracion | `test/integration/*.int-spec.ts` | Flujos HTTP reales: autenticacion y sesiones, seguridad (roles, permisos, rate limit, bloqueo), administracion de roles/usuarios/permisos, archivos, fotos de perfil y limpieza de huerfanos | PostgreSQL real |
+
+Los paquetes de NestJS 12 se publican solo como ESM y Jest carga los tests como CommonJS. Por eso ambos proyectos de Jest pasan esos paquetes por `test/support/esm-transformer.cjs` (babel-jest), que los convierte a CommonJS y resuelve `import.meta` e `import()`. No hace falta ningun flag de Node.
+
+### Como funcionan los tests de integracion
+
+- `test/support/global-setup.ts` levanta **un PostgreSQL real** para toda la corrida con [Testcontainers](https://testcontainers.com/) (necesita Docker en marcha) y lo destruye al terminar.
+- Si defines `TEST_DATABASE_URL` (por ejemplo `postgres://postgres:postgres@localhost:5432/postgres`), usa ese servidor y no levanta ningun contenedor. Sirve para CI con un service container o para usar tu Postgres local.
+- `createTestApp()` (`test/support/test-app.ts`) crea **una base nueva por test**, levanta `AppModule` con la misma configuracion HTTP que `main.ts` (`src/app.setup.ts`: prefijo `/api`, CORS, validacion y filtros) y la borra al terminar. Los tests no comparten datos y pueden correr en paralelo.
+- Solo se reemplaza el SDK de Cloudinary por un fake (`test/support/fake-cloudinary.service.ts`): no sale a internet, pero el `CloudinaryService` real, con sus circuit breakers, sigue en medio.
+- Las semillas corren igual que en produccion: cada test arranca con los permisos, los roles `SUPER_ADMIN`, `ADMIN` y `USER` y el super admin de `test/support/test-app.ts`.
+
+```bash
+pnpm test:unit                      # rapido, sin dependencias
+pnpm test:integration               # con Docker
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres pnpm test:integration
+pnpm test -- --selectProjects unit -t "RefreshTokenService"   # filtrar por nombre
+pnpm test:cov                       # cobertura en coverage/
+```
+
+### Como agregar tests
+
+- **Unitario:** crea `algo.spec.ts` junto al archivo que pruebas. Instancia la clase con sus dependencias simuladas (`jest.fn()`); no levantes la base ni la app.
+- **Integracion:** crea `test/integration/<area>.int-spec.ts`, levanta la app con `createTestApp()` en `beforeEach`, cierra con `t.close()` en `afterEach` y usa los helpers de `test/support/api.ts` (`signup`, `loginAsSuperAdmin`, `uploadFile`, `bearer`...).
 
 ## Produccion
 
@@ -463,6 +494,16 @@ pnpm build
 - Ejecuta la imagen multi-stage generada por el `Dockerfile` con un usuario no root.
 - Revisa logs de arranque para confirmar que la conexion a PostgreSQL y los seeders finalizaron correctamente.
 - Revisa `/health/circuit-breakers` para confirmar que ningun breaker quedo `open` tras el arranque.
+- Si actualizas una base existente, agrega la columna del dueno de los uploads y quita la restriccion unica de la foto de perfil antes de levantar la nueva version:
+
+  ```sql
+  ALTER TABLE uploads ADD COLUMN IF NOT EXISTS owner_id integer REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE uploads ADD COLUMN IF NOT EXISTS blurhash varchar(64);
+  -- La foto de perfil paso de 1 a 1 a muchos a uno: quita la restriccion unica de users.photo_id
+  -- (en la base de desarrollo la quita synchronize). Busca su nombre con:
+  -- SELECT conname FROM pg_constraint WHERE conrelid = 'users'::regclass AND contype = 'u';
+  -- ALTER TABLE users DROP CONSTRAINT "<nombre>";
+  ```
 
 ## Licencia
 

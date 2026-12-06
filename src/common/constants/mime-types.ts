@@ -1,5 +1,4 @@
 export const allowedMimeTypes = [
-  /* ===================== IMAGES ===================== */
   'image/jpeg',
   'image/pjpeg',
   'image/png',
@@ -16,7 +15,6 @@ export const allowedMimeTypes = [
   'image/vnd.microsoft.icon',
   'image/x-icon',
 
-  /* ===================== VIDEOS ===================== */
   'video/mp4',
   'video/mpeg',
   'video/quicktime',
@@ -28,6 +26,5 @@ export const allowedMimeTypes = [
   'video/3gpp',
   'video/3gpp2',
   'video/x-matroska',
-  /* ===================== PDF ===================== */
   'application/pdf',
 ];

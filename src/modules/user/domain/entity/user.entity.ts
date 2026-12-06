@@ -1,11 +1,11 @@
-import { Entity, Column, ManyToOne, JoinColumn, OneToOne } from 'typeorm';
+import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from 'src/common/entity/base';
 import { Role } from 'src/modules/role/domain/entity/role.entity';
 import { Upload } from 'src/modules/upload/domain/entity/upload.entity';
 
 @Entity('users')
 export class User extends BaseEntity {
-  @OneToOne(() => Upload, (upload) => upload.user, {
+  @ManyToOne(() => Upload, {
     nullable: true,
     eager: false,
     onDelete: 'SET NULL',

@@ -20,7 +20,6 @@ export class TypeOrmExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
 
-    // Default
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Database query failed';
 

@@ -1,4 +1,8 @@
-import { ExecutionContext } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PermissionsGuard } from './permissions.guard';
@@ -43,6 +47,22 @@ describe('PermissionsGuard', () => {
     });
 
     expect(guard.canActivate(context)).toBe(true);
+  });
+  it('rechaza con 403 a un usuario sin el permiso requerido', () => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue('DELETE_USER');
+    const context = createContext({
+      role: { name: 'USER', permissions: [{ name: 'CREATE_UPLOAD' }] },
+    });
+
+    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+  });
+
+  it('rechaza con 401 si no hay usuario autenticado', () => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue('READ_USER');
+
+    expect(() => guard.canActivate(createContext(undefined))).toThrow(
+      UnauthorizedException,
+    );
   });
 });
 

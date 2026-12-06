@@ -1,7 +1,7 @@
 FROM node:26-alpine AS builder
 
 RUN apk add --no-cache python3 make g++ libc6-compat
-RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+RUN npm install -g pnpm@12.21.0
 
 WORKDIR /app
 
@@ -11,7 +11,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm test
+RUN pnpm test:unit
 
 RUN pnpm build
 

@@ -12,18 +12,6 @@ interface RegisteredJob {
   task?: ScheduledTask;
 }
 
-/**
- * Wrapper de node-cron. Los jobs se registran (job.register) durante el
- * onModuleInit de cada módulo que los define; este servicio los arranca
- * todos juntos en onApplicationBootstrap, cuando ya está garantizado que
- * toda la app (incluyendo esos módulos) terminó de inicializarse.
- *
- * A partir de node-cron v4 ya no existe la opción `scheduled: false`: la
- * tarea arranca sola en cuanto se crea con cron.schedule(). Por eso acá NO
- * se llama a cron.schedule() en register() (solo se guarda la definición
- * del job); la tarea real recién se crea y arranca en start(), cuando la
- * app ya terminó de inicializarse.
- */
 @Injectable()
 export class NodeCronScheduler
   implements Scheduler, OnApplicationBootstrap, OnModuleDestroy

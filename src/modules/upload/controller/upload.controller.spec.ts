@@ -1,32 +1,25 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { describe, expect, it, jest } from '@jest/globals';
 import { UploadController } from './upload.controller';
 import { UploadService } from '../service/upload.service';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { User } from 'src/modules/user/domain/entity/user.entity';
 
 describe('UploadController', () => {
-  let controller: UploadController;
+  it('registra como dueño del archivo al usuario que lo sube', async () => {
+    const uploadFile = jest.fn<(...args: unknown[]) => Promise<unknown>>(() =>
+      Promise.resolve({
+        id: 1,
+        url: 'u',
+        secureUrl: 's',
+        resourceType: 'image',
+      }),
+    );
+    const controller = new UploadController({
+      uploadFile,
+    } as unknown as UploadService);
+    const file = { mimetype: 'image/png' } as Express.Multer.File;
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      controllers: [UploadController],
-      providers: [
-        {
-          provide: UploadService,
-          useValue: {
-            uploadFile: jest.fn(),
-            uploadManyFiles: jest.fn(),
-            deleteFile: jest.fn(),
-            findById: jest.fn(),
-            findBy: jest.fn(),
-          },
-        },
-      ],
-    }).compile();
+    await controller.uploadFile(file, { tags: ['perfil'] }, { id: 42 } as User);
 
-    controller = module.get<UploadController>(UploadController);
-  });
-
-  it('should be defined', () => {
-    expect(controller).toBeDefined();
+    expect(uploadFile).toHaveBeenCalledWith(file, ['perfil'], 42);
   });
 });

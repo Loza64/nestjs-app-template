@@ -17,10 +17,12 @@ import { JsonwebtokenModule } from './integrations/jsonwebtoken/jsonwebtoken.mod
 import { RefreshTokenModule } from './modules/refresh_token/refresh_token.module';
 import { ResilienceModule } from './shared/resilience/resilience.module';
 import { SchedulerModule } from './shared/scheduler/scheduler.module';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ThrottlerModule.forRoot([{ name: 'auth', ttl: 60_000, limit: 10 }]),
     ResilienceModule,
     SchedulerModule,
     JsonwebtokenModule,

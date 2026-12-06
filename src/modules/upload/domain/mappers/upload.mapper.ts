@@ -1,4 +1,5 @@
 import { Upload } from '../entity/upload.entity';
+import { buildPlaceholderUrl } from '../placeholders';
 import { PaginationParser } from 'src/common/parser/pagination.parser';
 import { PaginatedResponseDto } from 'src/common/dto/paginated-response.dto';
 import { UploadResponseDto } from '../dto/response.dto';
@@ -17,6 +18,11 @@ export class UploadMapper {
       bytes: entity.bytes,
       tags: entity.tags,
       eager: entity.eager,
+      blurhash: entity.blurhash,
+      placeholderUrl: buildPlaceholderUrl(
+        entity.secureUrl,
+        entity.resourceType,
+      ),
     };
   }
 

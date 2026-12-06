@@ -1,9 +1,10 @@
 import { Transform, TransformFnParams } from 'class-transformer';
 
 export const ToBoolean = () =>
-  Transform(({ value }) => {
-    if (value === 'true' || value === true) return true;
-    if (value === 'false' || value === false) return false;
+  Transform(({ obj, key }: TransformFnParams) => {
+    const raw = (obj as Record<string, unknown>)[key];
+    if (raw === 'true' || raw === true) return true;
+    if (raw === 'false' || raw === false) return false;
     return false;
   });
 

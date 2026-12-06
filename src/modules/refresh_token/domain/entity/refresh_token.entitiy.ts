@@ -6,17 +6,17 @@ import { User } from 'src/modules/user/domain/entity/user.entity';
 export class RefreshToken extends BaseEntity {
   @Column({ type: 'varchar', unique: true, nullable: false })
   @Index()
-  token!: string; // hash sha256 del refresh token
+  token!: string;
 
   @Column({ type: 'varchar', nullable: false })
   @Index()
-  familyId!: string; // agrupa todos los tokens derivados del mismo login
+  familyId!: string;
 
   @Column({ type: 'boolean', default: false })
   used: boolean = false;
 
   @Column({ type: 'boolean', default: false })
-  revoked: boolean = false; // true si se detectó reuso o se cerró sesión
+  revoked: boolean = false;
 
   @Column({ type: 'timestamptz', nullable: false })
   expiresAt!: Date;

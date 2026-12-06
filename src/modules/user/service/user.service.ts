@@ -38,7 +38,13 @@ export class UserService implements ICrudService<
       throw new ConflictException('Username o email ya están en uso');
 
     const hashedPassword = await this.cryptoService.encrypt(data.password);
-    const user = this.repo.create({ ...data, password: hashedPassword });
+    const { photo, ...rest } = data;
+
+    const user = this.repo.create({ ...rest, password: hashedPassword });
+    if (photo)
+      user.photo = await this.upload.resolve(photo.id, {
+        resourceTypes: ['image'],
+      });
     return this.repo.save(user);
   }
 
@@ -53,14 +59,14 @@ export class UserService implements ICrudService<
       filters: { id },
       relations: { photo: true },
     });
-    const { photo: newPhoto, ...rest } = data;
+    const { photo, ...rest } = data;
+    if (photo && photo.id !== user.photo?.id)
+      user.photo = await this.upload.resolve(photo.id, {
+        resourceTypes: ['image'],
+      });
+
     Object.assign(user, rest);
-    const oldPhotoId = user.photo?.id;
-    if (newPhoto) user.photo = { id: newPhoto.id } as User['photo'];
-    const savedUser = await this.repo.save(user);
-    if (newPhoto?.id && oldPhotoId && newPhoto.id !== oldPhotoId)
-      await this.upload.deleteFile(oldPhotoId);
-    return savedUser;
+    return this.repo.save(user);
   }
 
   async delete(id: number): Promise<User> {

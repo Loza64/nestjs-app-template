@@ -21,6 +21,8 @@ import { UploadMapper } from '../domain/mappers/upload.mapper';
 import { UploadResponseDto } from '../domain/dto/response.dto';
 import { PreAuthorized } from 'src/common/decorators/pre-authorized';
 import { PERMISSIONS } from 'src/common/constants/permissions';
+import { Profile } from 'src/common/decorators/profile';
+import { User } from 'src/modules/user/domain/entity/user.entity';
 
 @Controller('uploads')
 export class UploadController {
@@ -35,8 +37,13 @@ export class UploadController {
   async uploadFile(
     @UploadedFile() file: Express.Multer.File,
     @Body() body: CreateUploadDto,
+    @Profile() user: User,
   ): Promise<UploadResponseDto> {
-    const upload = await this.uploadService.uploadFile(file, body.tags);
+    const upload = await this.uploadService.uploadFile(
+      file,
+      body.tags,
+      user.id,
+    );
     return UploadMapper.toResponse(upload);
   }
 
@@ -49,8 +56,13 @@ export class UploadController {
   async uploadManyFile(
     @UploadedFiles() files: Express.Multer.File[],
     @Body() body: CreateUploadDto,
+    @Profile() user: User,
   ): Promise<UploadResponseDto[]> {
-    const uploads = await this.uploadService.uploadManyFiles(files, body.tags);
+    const uploads = await this.uploadService.uploadManyFiles(
+      files,
+      body.tags,
+      user.id,
+    );
     return UploadMapper.toResponseList(uploads);
   }
 

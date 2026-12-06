@@ -1,15 +1,30 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { CloudinaryService } from 'src/integrations/cloudinary/cloudinary.service';
 import { paginate } from 'nestjs-typeorm-paginate';
 import { PaginationParser } from 'src/common/parser/pagination.parser';
 import { Upload } from '../domain/entity/upload.entity';
+import { computeBlurhash } from '../domain/placeholders';
 import 'multer';
+
+export type UploadResourceType = 'image' | 'video' | 'raw';
+
+export interface ResolveUploadOptions {
+  ownerId?: number;
+  resourceTypes?: UploadResourceType[];
+}
+
+interface UploadReference {
+  table: string;
+  column: string;
+}
 
 @Injectable()
 export class UploadService {
@@ -19,7 +34,10 @@ export class UploadService {
     @InjectRepository(Upload)
     private readonly uploadRepo: Repository<Upload>,
     private readonly mediaService: CloudinaryService,
+    private readonly dataSource: DataSource,
   ) {}
+
+  private references?: UploadReference[];
 
   private getResourceType(mimetype: string): 'image' | 'video' | 'raw' {
     if (mimetype.startsWith('video/')) return 'video';
@@ -27,9 +45,14 @@ export class UploadService {
     return 'image';
   }
 
-  async uploadFile(file: Express.Multer.File, tags: string[]): Promise<Upload> {
+  async uploadFile(
+    file: Express.Multer.File,
+    tags: string[],
+    ownerId?: number,
+  ): Promise<Upload> {
     const resource_type = this.getResourceType(file.mimetype);
     const isImage = resource_type === 'image';
+    const blurhash = isImage ? await computeBlurhash(file.buffer) : null;
 
     const result = await this.mediaService.upload(file.buffer, {
       folder: this.folder,
@@ -47,6 +70,8 @@ export class UploadService {
     });
 
     const upload = this.uploadRepo.create({
+      owner: ownerId ? { id: ownerId } : null,
+      blurhash,
       publicId: result.public_id,
       url: result.url,
       secureUrl: result.secure_url,
@@ -76,8 +101,11 @@ export class UploadService {
   uploadManyFiles(
     files: Express.Multer.File[],
     tags: string[],
+    ownerId?: number,
   ): Promise<Upload[]> {
-    return Promise.all(files.map((file) => this.uploadFile(file, tags)));
+    return Promise.all(
+      files.map((file) => this.uploadFile(file, tags, ownerId)),
+    );
   }
 
   async deleteFile(id: number): Promise<Upload> {
@@ -86,6 +114,11 @@ export class UploadService {
     const upload = await this.uploadRepo.findOne({ where: { id } });
     if (!upload) throw new NotFoundException(`File with id ${id} not found`);
 
+    if (await this.isInUse(id))
+      throw new ConflictException(
+        'El archivo está en uso. Quítalo de las entidades que lo usan antes de eliminarlo.',
+      );
+
     await this.mediaService.destroy(upload.publicId);
     return this.uploadRepo.remove(upload);
   }
@@ -93,19 +126,100 @@ export class UploadService {
   async findById(id: number): Promise<Upload> {
     const upload = await this.uploadRepo.findOne({
       where: { id },
-      relations: { user: true },
+      relations: { owner: true },
     });
     if (!upload) throw new NotFoundException(`File with id ${id} not found`);
     return upload;
   }
 
+  async resolve(
+    id: number,
+    options: ResolveUploadOptions = {},
+  ): Promise<Upload> {
+    const upload = await this.uploadRepo.findOne({
+      where: { id },
+      relations: { owner: true },
+    });
+    if (!upload) throw new NotFoundException(`File with id ${id} not found`);
+
+    if (options.ownerId !== undefined && upload.owner?.id !== options.ownerId)
+      throw new ForbiddenException(
+        'Solo puedes usar archivos que hayas subido tú.',
+      );
+
+    if (
+      options.resourceTypes &&
+      !options.resourceTypes.includes(upload.resourceType as UploadResourceType)
+    )
+      throw new BadRequestException(
+        `El archivo debe ser de tipo: ${options.resourceTypes.join(', ')}.`,
+      );
+
+    return upload;
+  }
+
+  async isInUse(id: number): Promise<boolean> {
+    for (const ref of this.getReferences()) {
+      const rows: unknown[] = await this.dataSource.query(
+        `SELECT 1 FROM ${this.quote(ref.table)} WHERE ${this.quote(ref.column)} = $1 LIMIT 1`,
+        [id],
+      );
+      if (rows.length) return true;
+    }
+    return false;
+  }
+
   findOrphans(olderThan: Date): Promise<Upload[]> {
-    return this.uploadRepo
+    const query = this.uploadRepo
       .createQueryBuilder('upload')
-      .leftJoin('users', 'user', 'user.photo_id = upload.id')
-      .where('user.id IS NULL')
-      .andWhere('upload.createdAt < :olderThan', { olderThan })
-      .getMany();
+      .where('upload.createdAt < :olderThan', { olderThan });
+
+    this.getReferences().forEach((ref, index) => {
+      query.andWhere(
+        `NOT EXISTS (SELECT 1 FROM ${this.quote(ref.table)} r${index} WHERE r${index}.${this.quote(ref.column)} = upload.id)`,
+      );
+    });
+
+    return query.getMany();
+  }
+
+  private getReferences(): UploadReference[] {
+    if (this.references) return this.references;
+
+    const references: UploadReference[] = [];
+    for (const meta of this.dataSource.entityMetadatas) {
+      for (const relation of meta.relations) {
+        if (relation.inverseEntityMetadata.target !== Upload) continue;
+
+        if (
+          relation.isManyToMany &&
+          relation.isOwning &&
+          relation.junctionEntityMetadata
+        ) {
+          for (const column of relation.inverseJoinColumns)
+            references.push({
+              table: relation.junctionEntityMetadata.tablePath,
+              column: column.databaseName,
+            });
+        } else if (relation.joinColumns.length) {
+          for (const column of relation.joinColumns)
+            references.push({
+              table: meta.tablePath,
+              column: column.databaseName,
+            });
+        }
+      }
+    }
+
+    this.references = references;
+    return references;
+  }
+
+  private quote(identifier: string): string {
+    return identifier
+      .split('.')
+      .map((part) => this.dataSource.driver.escape(part))
+      .join('.');
   }
 
   async findBy(params: {
@@ -115,7 +229,7 @@ export class UploadService {
     const result = await paginate<Upload>(
       this.uploadRepo,
       { page: params.page, limit: params.size },
-      { relations: { user: true } },
+      { order: { id: 'DESC' } },
     );
     return new PaginationParser<Upload>(result);
   }
